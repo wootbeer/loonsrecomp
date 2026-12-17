@@ -1,0 +1,127 @@
+#ifndef LOONS_CONFIG_H
+#define LOONS_CONFIG_H
+
+#include <stdbool.h>
+#include <stddef.h>
+
+#define LOONS_PATH_MAX 1024
+
+/* VSync: On waits for the display (FIFO); Fast shows the newest frame at
+ * each refresh without tearing (mailbox); Off shows frames at once (may
+ * tear). */
+enum { LOONS_VSYNC_ON, LOONS_VSYNC_FAST, LOONS_VSYNC_OFF };
+
+typedef struct loons_config {
+    char game_dir[LOONS_PATH_MAX];    /* folder holding default.xbe and media/ */
+} loons_config;
+
+/* Options the overlay menu (F1) changes; saved with the rest. */
+typedef struct loons_settings {
+    int  render_scale2;     /* 2-16: render targets at half this multiple of the game's size (3: 1.5x) */
+    int  msaa;              /* 1, 2, 4 or 8 samples */
+    int  aspect;            /* LOONS_ASPECT_*; 16:9 is the game's own widescreen mode */
+    bool hud_edges;         /* 21:9: the HUD out to the screen's sides, not its 16:9 layout (d3d_hle.c) */
+    int  fit;               /* LOONS_FIT_*: how the picture fills the window */
+    int  movie_fit;         /* LOONS_MOVIE_*: how a movie's picture fills it (renderer.c) */
+    bool soft_filter;       /* TV-like vertical softening at presentation */
+    int  master_volume;     /* 0-100 % */
+    bool show_fps;
+    bool gpu_vertex;        /* vertex programs on the GPU (shaders/vsh.vert), not the CPU */
+    bool gpu_fixed;         /* fixed-function vertices on the GPU (shaders/fvf.vert) */
+    bool frame_interp;      /* frames between the game's 60, blended (renderer.c) */
+    int  lsfg_multiplier;   /* Lossless Scaling frame generation: pictures per game
+                               frame, 2-4; 1 off (lsfg_present.cpp, from the next start) */
+    bool lsfg_performance;  /* its performance mode, lighter and less exact */
+    char lsfg_dll[LOONS_PATH_MAX];    /* the player's Lossless.dll; "" looks in the usual places */
+    bool fullscreen;        /* borderless, the whole monitor (Alt+Enter) */
+    bool fxaa;              /* edge smoothing on the finished frame (shaders/screen.frag) */
+    int  vsync;             /* LOONS_VSYNC_*: how frames reach the screen (renderer.c) */
+    bool fps30;             /* the game's frames shown every other one, a steady 30 fps (renderer.c) */
+    bool shadow_original;   /* Shadows: Low, shadow maps at the game's size, not scaled (renderer.c) */
+    int  anisotropy;        /* 1 off, 2, 4, 8, 16: anisotropic filtering of smooth-filtered textures */
+    int  bloom;             /* 0 off, 1 low, 2 high: on the scene, before the HUD (renderer.c) */
+    int  win_x, win_y, win_w, win_h;    /* the window when not fullscreen (w 0: not set yet) */
+    bool win_maximized;
+    bool mouse_aim;         /* the mouse steers the left stick (input_hle.c) */
+    int  mouse_speed;       /* 10-400 % */
+    bool unlock_characters; /* Cheats: every character choosable, the save untouched (src/guest/unlocks.c) */
+    bool unlock_levels;     /* Cheats: every level choosable, the save untouched (src/guest/unlocks.c) */
+    bool skip_logos;        /* A pressed through the boot logos (src/guest/logos.c) */
+    bool skip_launcher;     /* start the game without the launcher (src/main.c; Shift held shows it) */
+    bool local_multiplayer; /* each player their own controller (input_map.h); off: all play player 1 */
+    int  touch_buttons;     /* Android: LOONS_TOUCH_*, when the on-screen controls show (src/android/) */
+    int  touch_size;        /* Android: their size, 90-130 % (touch_controls.c) */
+    int  touch_opacity;     /* Android: their opacity, 10-100 % */
+    char gpu_driver[64];    /* Android: a custom Vulkan driver's folder in gpu_drivers/, "" the
+                               system's (src/android/android_gpu.c, from the next start) */
+    bool depth_reversed;    /* depth stored as 1 - z (renderer.c, read at start) */
+    /* Picture (present.frag), on the finished frame: */
+    bool picture_crt;       /* a CRT's darker midtones: x^(2.5/2.2) */
+    int  pic_brightness;    /* -50..50, % added */
+    int  pic_contrast;      /* 50..150 % */
+    int  pic_gamma;         /* 50..200: 100 as is, more brightens the midtones */
+    int  pic_saturation;    /* 0..200 % */
+    int  audio_out;         /* LOONS_AUDIO_*: stereo; headphones (with hrtf off, a model head);
+                               or 5.1, 3D sounds around four speakers (mixer.c) */
+    bool hrtf;              /* 3D sounds through the Xbox's HRTF filters (on 5.1 shared front and
+                               back), else a pan, the model head or the corners (dsound_hle.c) */
+} loons_settings;
+
+/* 21:9 is the game's widescreen mode made wider (2.37:1, 64:27). */
+enum { LOONS_ASPECT_4_3, LOONS_ASPECT_16_9, LOONS_ASPECT_21_9, LOONS_ASPECT_COUNT };
+enum { LOONS_AUDIO_STEREO, LOONS_AUDIO_HEADPHONES, LOONS_AUDIO_SURROUND, LOONS_AUDIO_COUNT };
+/* Android's on-screen controls: hidden while a gamepad is connected, always shown, or never. */
+enum { LOONS_TOUCH_AUTO, LOONS_TOUCH_ALWAYS, LOONS_TOUCH_OFF, LOONS_TOUCH_COUNT };
+/* The whole picture with bars; stretched to the window; zoomed to fill it,
+ * the overflow cut off. */
+enum { LOONS_FIT_BARS, LOONS_FIT_STRETCH, LOONS_FIT_ZOOM, LOONS_FIT_COUNT };
+/* Movies: as the game frames them (Fit to window, the default); or the
+ * picture alone, whole (bars where the window's shape differs), stretched
+ * or zoomed. */
+enum { LOONS_MOVIE_ORIGINAL, LOONS_MOVIE_BARS, LOONS_MOVIE_STRETCH, LOONS_MOVIE_ZOOM, LOONS_MOVIE_COUNT };
+
+/* Whether the game set itself up in its widescreen mode (anamorphic 16:9,
+ * or wider: a wider view squeezed into 640x480), which it reads once at
+ * start, and the shape its picture is meant to be shown at (4/3 when not
+ * widescreen): src/guest/widescreen.c. */
+bool loons_widescreen_active(void);
+float loons_widescreen_ratio(void);
+/* The aspect setting differs from the one the race's cameras were made
+ * for: it applies at the next race. */
+bool loons_widescreen_needs_restart(void);
+
+/* The current settings: defaults until loons_config_load reads the file. */
+loons_settings *loons_settings_get(void);
+/* Write the settings, keeping the game folder the file already holds. */
+bool loons_settings_save(void);
+/* A setting from the command line (--name value): name as in the settings
+ * file (dashes for underscores; a few aliases: scale, output, volume...),
+ * value as there. For this run only: a save keeps the file's value unless
+ * the setting was changed since. False: no such setting. */
+bool loons_settings_set(const loons_config *cfg, const char *name, const char *value);
+/* Whether loons_settings_set takes name (before the settings are loaded). */
+bool loons_settings_known(const char *name);
+/* The settings into the log, when they differ from the last time. */
+void loons_settings_log(void);
+
+/* Where settings, saves and imported game files live. With a portable.txt
+ * next to the executable this is the executable's folder; a new player
+ * gets one made there (portable by default); a player with data in the
+ * per-user folder keeps it. Always ends in a path separator. */
+const char *loons_data_dir(void);
+/* Which of those loons_data_dir chose and why, for the log. */
+extern const char *loons_data_dir_note;
+
+/* The log file this run writes, empty without one (main.c); a crash report
+ * names it. */
+extern char loons_log_file[LOONS_PATH_MAX];
+
+/* The console's E: (TDATA, UDATA), where the game keeps its saves (several:
+ * it has its own save-file screen): saves/E in the data folder. Written
+ * without a trailing separator. */
+void loons_save_dir(char *out, size_t len);
+
+bool loons_config_load(loons_config *cfg);
+bool loons_config_save(const loons_config *cfg);
+
+#endif
