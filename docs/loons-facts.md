@@ -31,6 +31,30 @@ of about 150 MB per level: BB, GM, HH, JU, LZ, PL, SG, TT (each with its
 own Video, Packed/Packed_Aligned, Speech, Music, SFX, Fonts). The XBE's
 strings name paths below these (`sfx\<genre>`, `characters\<name>`...).
 
+## Boot and file loading
+
+- The title opens `D:\` paths under `StartUp\` itself (`D:\StartUp\...`).
+  First `StartUp\fileallocsizes.txt`, then the LFX vertex shaders
+  (`lfxshaders\*.xvu`), parameters, fonts, `frontend\english.txt`, the
+  three StartUp packs, `HODdpcs\HODData.hod`, `frontend\fonts\yikes.dxb`,
+  then the front end's `FrontEnd/SplashScreen` model.
+- Asset loading: 0x001AF600 builds `d:\<name>.dxb` (0x001ADF10) and opens
+  it (0x001AF4E0): the loose file first, else the packs (0x001AEE40). Not
+  found while the loader thread's id (0x002E2438) is still -1, i.e. at
+  start-up, it shows the disc error screen (0x001BF680), which ends in
+  `jmp $` at 0x001BF8E3: a hang with the main thread spinning there.
+- Packs (`Packed\*.dat`, opened by 0x001AF220): a 2048-byte text header,
+  "N" then N pairs of name and offset lines; names are the packer's
+  (`Z:\Packed_X.dxb`, `Z:\Packed_X_ResInfo.txt`) and are compared from
+  the second character (`:\...`) with the `d:\...` path asked for.
+  The `.dxb` (an MDXB0201 resource bundle) follows at 2048, the ResInfo
+  text at the end.
+- A damaged extraction seen: large files shifted by one 2048-byte sector
+  (a stray sector first, the last one lost): packs, WAVs, WMAs, Bink
+  movies. The game then finds nothing in its packs and stops on the error
+  screen. `src/assets.c` refuses such a folder (warthog.bik must start with
+  "BIK").
+
 ## XDK functions (XbSymbolDatabase on the USA XBE)
 
 Direct3D: D3D_g_pDevice 0x0021ED90 (the device itself is static at

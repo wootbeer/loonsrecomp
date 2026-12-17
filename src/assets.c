@@ -50,6 +50,29 @@ static SDL_EnumerationResult SDLCALL find_data_cb(void *userdata, const char *di
     return SDL_ENUM_CONTINUE;
 }
 
+/* A damaged extraction seen in the wild: large files shifted by one 2048-byte
+ * disc sector (a stray sector first, the file's last sector lost). The game
+ * then cannot read its packs and stops on its disc error screen. The boot
+ * movie is one of the files it hits: a Bink file starts with "BIK". */
+static bool startup_movie_ok(const char *dir)
+{
+    char path[LOONS_PATH_MAX], sub[LOONS_PATH_MAX];
+    SDL_IOStream *io;
+    char magic[3];
+    bool ok = true;
+
+    join_any_case(sub, sizeof sub, dir, "StartUp");
+    join_any_case(path, sizeof path, sub, "Video");
+    join_any_case(sub, sizeof sub, path, "warthog.bik");
+    io = SDL_IOFromFile(sub, "rb");
+    if (!io)
+        return true;        /* not there: leave it to the game */
+    if (SDL_ReadIO(io, magic, sizeof magic) == sizeof magic)
+        ok = memcmp(magic, "BIK", 3) == 0;
+    SDL_CloseIO(io);
+    return ok;
+}
+
 bool loons_assets_check_dir(const char *dir, loons_game_check *check, char *err, size_t err_len)
 {
     char path[LOONS_PATH_MAX];
@@ -83,6 +106,13 @@ bool loons_assets_check_dir(const char *dir, loons_game_check *check, char *err,
     if (!found) {
         snprintf(err, err_len, "%s has no StartUp folder beside default.xbe. Pick the "
                                "whole game, not just default.xbe.", dir);
+        return false;
+    }
+    if (!startup_movie_ok(dir)) {
+        snprintf(err, err_len, "The game files in %s are damaged: StartUp\\Video\\warthog.bik does not "
+                               "start like a movie. Some disc extraction tools shift large files by one "
+                               "disc sector. Pick the disc image instead, or extract it again with "
+                               "another tool.", dir);
         return false;
     }
     return true;

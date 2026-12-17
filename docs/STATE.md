@@ -7,11 +7,12 @@ xboxrecomp patches, renamed for Loons (`LoonsRecomp`, `loonsrecomp.ini`,
 `LOONS_*`, `loons_*`). Facts about the game: `docs/loons-facts.md`.
 
 The USA `default.xbe` (IG-006, XDK 4531) recompiles (16,920 functions, 70
-C files) and the whole thing builds and links on Linux. Run with only the
-XBE, the title boots through XAPI's start-up (save folders, the cache
-partition formatted, its title/save images looked for) and stops at the
-first disc file, `D:\StartUp\fileallocsizes.txt`: the next step needs the
-full disc.
+C files) and the whole thing builds and links on Linux. With StartUp's
+files (cloud: the owner's copy minus most movies) the title loads its
+shaders, fonts, text and packs, creates the device and presents frame 1,
+then stops on its disc error screen: that copy was a damaged extraction
+(large files shifted by one sector, `docs/loons-facts.md`). Next run needs
+a good extraction.
 
 ## How it fits together
 
@@ -39,11 +40,13 @@ full disc.
   (`RS_BASE`, `TS_BASE`, `RS_ENCODE`, `VSH_SHADOW`, Mad Dash's game
   addresses in `d3d_hle.c`) are still Mad Dash's.
 - `src/assets.c`: a game folder needs `default.xbe` and `StartUp` (the
-  disc's layout, `docs/loons-facts.md`).
+  disc's layout, `docs/loons-facts.md`), and refuses a damaged extraction
+  (warthog.bik not starting with "BIK").
 
 ## Next
 
-1. Get the owner's full disc (ISO or folder), boot to the first picture.
+1. Get a good extraction of StartUp (and one level), boot to the first
+   picture.
    Expect `[ICALL] Failed to resolve VA` lines: add them to
    `tools/loons_seeds.json` as `"observed": true`.
 2. DirectSound (DSOUND 4531): DirectSoundCreate 0x00249E80 and the methods
