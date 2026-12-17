@@ -33,14 +33,13 @@ static void join_any_case(char *out, size_t len, const char *dir, const char *na
     SDL_free(found);
 }
 
-/* Loons reads its data from folders on D:\ beside default.xbe (the XBE
- * names video\, music\, sfx\, Levels\, FrontEnd\, characters\...; the first
- * it opens is StartUp\fileallocsizes.txt): a game
- * folder must hold at least one of them. Not yet checked against a disc
- * listing: loosen or tighten when one is seen. */
+/* Loons' disc holds default.xbe, StartUp\ (movies, front end, music,
+ * speech; the first file it opens is StartUp\fileallocsizes.txt) and a
+ * folder per level (BB, GM, HH, JU, LZ, PL, SG, TT): a game folder must
+ * hold StartUp beside default.xbe. */
 static SDL_EnumerationResult SDLCALL find_data_cb(void *userdata, const char *dirname, const char *fname)
 {
-    static const char *const want[] = { "startup", "video", "music", "sfx", "levels", "frontend", "characters", NULL };
+    static const char *const want[] = { "startup", NULL };
     bool *found = userdata;
 
     for (int i = 0; want[i]; i++)
@@ -82,8 +81,8 @@ bool loons_assets_check_dir(const char *dir, loons_game_check *check, char *err,
     SDL_EnumerateDirectory(dir, find_data_cb, &found);
     check->has_data = found;
     if (!found) {
-        snprintf(err, err_len, "%s has none of the game's folders (video, sfx, music...) "
-                               "beside default.xbe. Pick the whole game, not just default.xbe.", dir);
+        snprintf(err, err_len, "%s has no StartUp folder beside default.xbe. Pick the "
+                               "whole game, not just default.xbe.", dir);
         return false;
     }
     return true;

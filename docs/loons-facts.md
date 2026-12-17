@@ -21,15 +21,15 @@ release's (`default.xbe` SHA-256 fec25a66...c492).
   `Video\clips\...`), a WMA decoder (WMADEC sections; music is `.wav`
   under `music\` by name, so what uses WMA is not known yet).
 
-## Data on the disc (from the XBE's strings, not a listing)
+## Data on the disc
 
-`video\`, `music\` (`music\general`, `music\sqes`, per-level folders such as
-`music\templeloons`), `sfx\` (per film genre: epic, sci-fi, titanic, spy,
-western, adventure, horror, monster; `sfx\general`, `sfx\sgsetups`),
-`subtitles\<language>\`, `FrontEnd\` (Gallery, Avi), `Levels\`,
-`characters\` (bugs, daffy, sylvester, taz, godzilla...), `Packed\`,
-`Packed_Aligned\`, `PickupsNew\`, `HODdpcs\`, `ScriptEvents\`. A real
-listing is wanted to confirm (for `src/assets.c`'s folder check).
+About 2.2 GB: `default.xbe`, `StartUp\` (about 1 GB, most of it movies in
+`StartUp\Video\`: the boot logos, the intro per language, `clips\`; also
+FrontEnd, Music, Speech, Packed, LFXShaders, Fonts, SFX and text files
+such as `fileallocsizes.txt`, the first file the title opens) and one folder
+of about 150 MB per level: BB, GM, HH, JU, LZ, PL, SG, TT (each with its
+own Video, Packed/Packed_Aligned, Speech, Music, SFX, Fonts). The XBE's
+strings name paths below these (`sfx\<genre>`, `characters\<name>`...).
 
 ## XDK functions (XbSymbolDatabase on the USA XBE)
 

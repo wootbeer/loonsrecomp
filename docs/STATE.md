@@ -38,9 +38,8 @@ full disc.
   `logos.c`, `bink_diff.c`). Data addresses outside parked blocks
   (`RS_BASE`, `TS_BASE`, `RS_ENCODE`, `VSH_SHADOW`, Mad Dash's game
   addresses in `d3d_hle.c`) are still Mad Dash's.
-- `src/assets.c`: a game folder needs `default.xbe` and one of StartUp,
-  video, music, sfx, Levels, FrontEnd, characters (from the XBE's strings;
-  confirm against a real disc listing).
+- `src/assets.c`: a game folder needs `default.xbe` and `StartUp` (the
+  disc's layout, `docs/loons-facts.md`).
 
 ## Next
 
