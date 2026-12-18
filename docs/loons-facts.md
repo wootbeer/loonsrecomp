@@ -151,3 +151,14 @@ the WMA decoder stay recompiled.
   per group 3, 8, 9, 10, 10, 10, 10 at 0x0028C4CC). Reset 0x00066D50.
 - The level select reads the level bytes inline in 0x00085160 (the
   poster list) and 0x00085D80 (its input).
+
+## Menus (for scripted runs)
+
+The main menu is four clapboards; A on the first (Start at frames 300,
+600, 900, A at 1050) is the 1up character select, Down then A the
+multiplayer one, where each other port joins with Start. A 4-player match
+unattended: `LOONS_INPUT_SCRIPT="300:start:5,600:start:5,900:start:5,
+1000:down:5,1150:a:5,1600:2start:5,1700:3start:5,1800:4start:5,1950:a:5,
+2050:2right:5,2150:2a:5,2250:3right:5,2350:3right:5,2450:3a:5,2550:4left:5,
+2650:4a:5,2900:a:5,3200:a:5,3500:a:5,3800:a:5,4100:a:5"` (one line, no
+spaces): in play from about frame 6000.

@@ -26,7 +26,7 @@ char loons_log_file[LOONS_PATH_MAX];
 static loons_settings settings = { .render_scale2 = 2, .msaa = 1, .aspect = LOONS_ASPECT_4_3, .fit = LOONS_FIT_BARS,
                                   .master_volume = 100, .gpu_vertex = true, .gpu_fixed = true,
                                   .lsfg_multiplier = 1, .anisotropy = 1, .mouse_aim = true, .mouse_speed = 100,
-                                  .skip_logos = true, .touch_size = 100, .touch_opacity = 30, .vibration = 100, .hrtf = true, .depth_reversed = LOONS_DEPTH_REVERSED_DEFAULT, .pic_contrast = 100,
+                                  .skip_logos = true, .local_multiplayer = true, .touch_size = 100, .touch_opacity = 30, .vibration = 100, .hrtf = true, .depth_reversed = LOONS_DEPTH_REVERSED_DEFAULT, .pic_contrast = 100,
                                   .pic_gamma = 100, .pic_saturation = 100 };
 
 loons_settings *loons_settings_get(void)

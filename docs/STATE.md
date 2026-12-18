@@ -76,12 +76,15 @@ being opened.
    played here used one) and sound (stream completion
    events and callbacks are recorded, not signalled; Doppler, cones,
    obstruction and occlusion not done).
-3. The other extras: local multiplayer (the input layer maps pads to
-   ports as in Mad Dash, and the game opens all four; Loons' 4up mode, on
-   the 1up/4up reel after Arcade, not yet played: scripted menu presses
-   drift, the menus' timing varies run to run), sound packs or reverb as fits. Frame
-   interpolation blends in play (`loons_guest_in_level`: the camera
-   recomputed last is a level's); LSFG untried (Windows only). To reach a level unattended: `LOONS_INPUT_SCRIPT`
+3. Local multiplayer works (headless): Down then A on the main menu is
+   the multiplayer select; players 2-4 join with Start on their pads, the
+   match is one shared screen with a portrait per corner. At 16:9 the
+   camera widens and the portraits stay in proportion; interpolation pairs
+   the scene (the portraits, as in 1up, are not paired: shown as drawn).
+   Local multiplayer is on by default (keyboard and the first pad player
+   1, the next pads players 2-4). Still to do: sound packs or reverb as
+   fits; LSFG untried (Windows only). To reach a level unattended:
+   `LOONS_INPUT_SCRIPT`
    with Start at frames 300, 600, 900, then A every 150 frames.
 4. Android (`android/README.md`): the release APK builds (arm64, with
    Turnip through libadrenotools and Lossless Scaling, which Orta leaves
