@@ -59,4 +59,8 @@ void loons_guest_note_movie(const char *xbox_path);
  * its .sfd name, a guest address. d3d_hle.c reads the picture's size. */
 void loons_movie_opened(uint32_t sfd_name_va);
 
+/* The camera recomputed last was a level's, not the front end's
+ * (src/guest/widescreen.c): play, or the character select. */
+bool loons_guest_in_level(void);
+
 #endif

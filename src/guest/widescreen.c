@@ -28,6 +28,7 @@
 
 #include "recomp_types.h"
 #include "config.h"
+#include "guest.h"
 
 #define CAM_PIX_X   0x118u   /* viewport width * near / width */
 #define CAM_SCALE_X 0x144u   /* 2 * near / width */
@@ -35,6 +36,7 @@
 
 static int made_for = LOONS_ASPECT_4_3;   /* the aspect of the last recompute (logged) */
 static bool built;                        /* this recompute built its projection */
+static bool in_level;                     /* loons_guest_in_level */
 
 static float ratio_of(int aspect)
 {
@@ -84,6 +86,9 @@ void sub_001ABF30(void)
     sub_001ABF30_gen();
     if (!built)
         return;
+    /* The front end's camera is 400 wide at 10 near, recomputed each
+     * frame; a level's about 12, recomputed when it changes. */
+    in_level = MEMF(cam + 0x10) < 100.0f;
     if (want != LOONS_ASPECT_4_3) {
         float k = (4.0f / 3.0f) / ratio_of(want);
         MEMF(cam + CAM_PIX_X) = MEMF(cam + CAM_PIX_X) * k;
@@ -94,3 +99,8 @@ void sub_001ABF30(void)
     made_for = want;
 }
 
+
+bool loons_guest_in_level(void)
+{
+    return in_level;
+}

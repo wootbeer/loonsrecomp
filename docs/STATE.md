@@ -54,7 +54,7 @@ being opened.
 - Extras done: skip logos (`src/guest/logos.c`), widescreen 16:9 and 21:9
   Hor+ (`src/guest/widescreen.c`: the camera recompute and its projection;
   the HUD squeezed back, whole-screen pictures pillarboxed in
-  `d3d_hle.c`).
+  `d3d_hle.c`); frame interpolation in play only.
 - `src/assets.c`: a game folder needs `default.xbe` and `StartUp` (the
   disc's layout, `docs/loons-facts.md`), and refuses a damaged extraction
   (warthog.bik not starting with "BIK").
@@ -68,10 +68,11 @@ being opened.
    targets: SetRenderTarget is not hooked) and sound (stream completion
    events and callbacks are recorded, not signalled; Doppler, cones,
    obstruction and occlusion not done).
-3. The other extras, as Orta Recomp and Mad Dash Recomp have them: frame
-   interpolation (its "race" test is Mad Dash's), local multiplayer (4
-   players; the game's own split-screen to be learned), cheats, sound packs
-   or reverb as fits. To reach a level unattended: `LOONS_INPUT_SCRIPT`
+3. The other extras: local multiplayer (the input layer maps pads to
+   ports as in Mad Dash; Loons' 4up mode, on the 1up/4up reel after
+   Arcade, not yet tried), cheats, sound packs or reverb as fits. Frame
+   interpolation blends in play (`loons_guest_in_level`: the camera
+   recomputed last is a level's); LSFG untried (Windows only). To reach a level unattended: `LOONS_INPUT_SCRIPT`
    with Start at frames 300, 600, 900, then A every 150 frames.
 4. An app icon of our own (`tools/make_icon.py` still draws Mad Dash's paw
    print), Android (`android/`, renamed only, never built for Loons; touch

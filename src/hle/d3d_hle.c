@@ -368,7 +368,10 @@ void sub_0021A390(void)
     static Uint64 last_vblank;
     uint64_t n;
 
-    loons_gfx_set_race(race_now || race_last);    /* frame interpolation: races only */
+    /* Loons: play (a "race": frame interpolation, HUD Edges) while the
+     * camera recomputed last is a level's; the front end is not. */
+    race_now |= loons_guest_in_level();
+    loons_gfx_set_race(race_now || race_last);    /* frame interpolation: in play only */
     backdrop_frame = false;
     wide_frame();
     if (swap_interval > 0) {
@@ -2986,14 +2989,6 @@ static void submit_draw(uint32_t type, uint32_t base, uint32_t stride, uint32_t 
             squeeze_vertex(&vbuf[i], squeeze);
     }
     fill_draw_state(&d, pre);
-    if (d.tex[0].data) {
-        /* The race's progress line, its texture 512 x 8: a race on screen
-         * (HUD Edges, hud_squeeze_of). */
-        loons_xtex_info ti;
-        loons_xtex_describe(d.tex[0].format_word, d.tex[0].size_word, &ti);
-        if (ti.known && ti.width == 512 && ti.height == 8)
-            race_now = true;
-    }
     {   /* LOONS_CAPTURE=frame: the render-state table around fog, once. */
         static long long cap = -2;
         if (cap == -2)
