@@ -1,1 +1,5 @@
-[]
+[
+  {"start": "0x0027F704", "observed": true, "note": "XPP (XAPI devices): called through a pointer at boot; not found by the static sweep"},
+  {"start": "0x0027FFE9", "observed": true, "note": "XPP (XAPI devices): called through a pointer at boot, `ret 4`; not found by the static sweep"},
+  {"start": "0x000B2C90", "observed": true, "note": "thiscall, called through a vtable in the attract demo (about 5 a second); not found by the static sweep"}
+]

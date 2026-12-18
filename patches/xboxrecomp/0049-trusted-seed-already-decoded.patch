@@ -1,0 +1,18 @@
+diff --git a/tools/disasm/disasm.py b/tools/disasm/disasm.py
+--- a/tools/disasm/disasm.py
++++ b/tools/disasm/disasm.py
+@@ -240,7 +240,13 @@
+                     # sweep walked as code; rejecting its observed seed left
+                     # the USB driver's indirect call to it unresolved.
+                     if self._trust_mid_instruction_seed(addr):
+-                        if self.engine.decode_at(addr):
++                        # decode_at stops where the streams converge, so an
++                        # address the sweep already fell back into step at
++                        # decodes nothing new and returns 0. It is decoded:
++                        # keep the seed. Loons' 0x000B2C90 follows a switch
++                        # table the sweep walked as code into it; dropped,
++                        # its vtable call went unresolved in the attract demo.
++                        if self.engine.decode_at(addr) or addr in self.engine.instructions:
+                             realigned += 1
+                             self.func_detector._add_candidate(
+                                 addr, 0.95, "seed_vtable_thunk")
