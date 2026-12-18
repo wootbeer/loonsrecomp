@@ -2,11 +2,18 @@
  * Direct3D for Loons: The Fight for Fame, replaced at its API.
  *
  * Loons Recomp: this file came from Mad Dash Recomp (D3D8 3925), and the
- * text below describes Mad Dash. Loons is D3D8 4531. Re-found in Loons so
- * far: BlockUntilVerticalBlank, CreateDevice, Clear, Swap, CDevice::KickOff
- * and D3D_BlockOnTime (each comment says its Loons address). Everything in
- * `#if LOONS_PARKED` blocks, and every data address outside them not marked
- * as Loons', is still Mad Dash's.
+ * text below describes Mad Dash. Loons is D3D8 4531. Re-found in Loons
+ * (each comment says its Loons address): the frame clock, CreateDevice,
+ * Clear, Swap, KickOff, BlockOnTime, the state tables, the push-buffer
+ * ring, and the draw path: DrawVertices, DrawIndexedVertices,
+ * DrawVerticesUP (new), Begin/SetVertexData/End, Set/SelectVertexShader,
+ * SetVertexShaderConstant, SetTexture, SetTransform, SetViewport,
+ * SetPixelShader, SetPixelShaderConstant (new), SetRenderState_Simple.
+ * Loons draws through the API: each draw first runs the library's own
+ * state flush (draw_prepare), and created vertex shaders are followed by
+ * the methods it writes. Still in `#if LOONS_PARKED` blocks, Mad Dash's:
+ * Begin/EndPushBuffer, LoadVertexShaderProgram and its game hooks.
+
  *
  * Mad Dash Recomp's notes:
  * The title links the XDK's Direct3D 8 (D3D8 3925), which drives the NV2A
@@ -523,32 +530,35 @@ static struct {
     bool     tex_api[4];                    /* the stage's last setting was SetTexture's */
 } nv;
 
-/* The simple render states (57-81) the game writes as NV2A methods itself
- * (the display list's blend and alpha test: 0x0300, 0x0304, 0x033C on),
- * back into D3D's table under the state whose method it is (the library's
- * table 0x002A29A8; a simple state's value is the NV2A's). */
+/* The simple render states (57-82 in Loons' 4531; Mad Dash's 3925 had
+ * 57-81) the game writes as NV2A methods itself (Mad Dash's display list's
+ * blend and alpha test: 0x0300, 0x0304, 0x033C on), back into D3D's table
+ * under the state whose method it is (the library's table, Loons 0x002882F8
+ * as SetRenderStateNotInline reads it; a simple state's value is the
+ * NV2A's). */
 static void nv_render_state(uint32_t m, uint32_t v)
 {
     static uint16_t state_of[0x800];    /* method / 4 -> state, 0 none */
     static bool ready;
 
     if (!ready) {
-        for (uint32_t i = 57; i < 82; i++) {
-            uint32_t h = MEM32(0x002A29A8u + 4u * i) & 0x1FFCu;
+        for (uint32_t i = 57; i < 83; i++) {
+            uint32_t h = MEM32(0x002882F8u + 4u * i) & 0x1FFCu;
             if (h)
                 state_of[h / 4] = (uint16_t)i;
         }
         ready = true;
     }
     if (m < 0x2000 && state_of[m / 4])
-        MEM32(0x0024BE88u + 4u * state_of[m / 4]) = v;
+        MEM32(0x0021EFB8u + 4u * state_of[m / 4]) = v;
 }
 
-/* Culling as the NV2A has it (what SetRenderState_CullMode, 0x0023C3E0,
- * writes): CULL_FACE_ENABLE 0x308, CULL_FACE 0x39C (0x404 front, 0x405
- * back), FRONT_FACE 0x3A0 (0x900 CW, 0x901 CCW). Back into D3D's
- * CULLMODE (127: the winding culled, 0 for none) and FRONTFACE (126), for
- * whoever wrote them, the game or the library. */
+/* Culling as the NV2A has it (what SetRenderState_CullMode, Loons
+ * 0x00210CF0, writes): CULL_FACE_ENABLE 0x308, CULL_FACE 0x39C (0x404
+ * front, 0x405 back), FRONT_FACE 0x3A0 (0x900 CW, 0x901 CCW). Back into
+ * D3D's CULLMODE (Loons 129: the winding culled, 0 for none) and FRONTFACE
+ * (Loons 128; Mad Dash's were 127 and 126), for whoever wrote them, the
+ * game or the library. */
 static uint32_t nv_cull_enable = 1, nv_cull_face = 0x405;
 
 static void nv_cull(uint32_t m, uint32_t v)
@@ -560,11 +570,11 @@ static void nv_cull(uint32_t m, uint32_t v)
     else if (m == 0x39C)
         nv_cull_face = v;
     else
-        MEM32(0x0024BE88u + 4u * 126) = v;          /* FRONTFACE */
-    front = MEM32(0x0024BE88u + 4u * 126);
+        MEM32(0x0021EFB8u + 4u * 128) = v;          /* FRONTFACE */
+    front = MEM32(0x0021EFB8u + 4u * 128);
     if (front != 0x900 && front != 0x901)
         front = 0x900;
-    MEM32(0x0024BE88u + 4u * 127) = !nv_cull_enable ? 0
+    MEM32(0x0021EFB8u + 4u * 129) = !nv_cull_enable ? 0
         : nv_cull_face == 0x404 ? front : (front ^ 1);   /* the winding culled */
 }
 
@@ -582,6 +592,13 @@ static uint32_t nv_const_slot, nv_const_word, nv_prog_slot, nv_prog_word;
  * last pixel, low and high 12 bits). Applied as the draw's scissor
  * (fill_draw_state); the game sets the whole screen most of the time. */
 static uint32_t nv_clip_type, nv_clip_h = 0x027F0000u, nv_clip_v = 0x01DF0000u;
+/* Loons: which vertex path the next draws take, as the library sets it
+ * for a created shader (SetVertexShader with a handle, LoadVertexShader,
+ * SelectVertexShader): SET_TRANSFORM_EXECUTION_MODE 0x1E94 (low two bits:
+ * 0 fixed function, 2 a program) and SET_TRANSFORM_PROGRAM_START 0x1EA0
+ * (the program's first slot). Mad Dash selected its programs at the API. */
+static uint32_t nv_exec_mode, nv_prog_start;
+static bool nv_exec_seen;
 static void nv_constant_word(uint32_t v);
 static void nv_program_word(uint32_t v);
 
@@ -597,6 +614,11 @@ static void nv_method(uint32_t m, uint32_t v)
         nv_prog_word = 0;
     } else if (m >= 0x0B00 && m < 0x0B80) {
         nv_program_word(v);
+    } else if (m == 0x1E94) {
+        nv_exec_mode = v & 3;
+        nv_exec_seen = true;
+    } else if (m == 0x1EA0) {
+        nv_prog_start = v;
     } else if (m == 0x308 || m == 0x39C || m == 0x3A0)
         nv_cull(m, v);
     else if (m == 0x2B4)
@@ -619,8 +641,9 @@ static void nv_method(uint32_t m, uint32_t v)
 
 /* Read the methods from pb_mark to the cursor.
  *
- * In the device's ring (dev+0x10 to dev+0x14) the reader follows the jump
- * MakeSpace (0x00240810) writes when the ring wraps (start | 1, a physical
+ * In the device's ring (dev+0x24 to dev+0x28 in Loons; Mad Dash's
+ * dev+0x10 to dev+0x14) the reader follows the jump MakeSpace (Loons
+ * 0x0020ECA0) writes when the ring wraps (start | 1, a physical
  * address) back to the start. It stopped there before and took the cursor
  * as read: whatever the game wrote after a wrap until its next draw was
  * lost, bone matrices among it, and those vertices went to the world's
@@ -634,8 +657,8 @@ static void pb_read_to(uint32_t cur)
     if (!dev)
         return;
     p = pb_mark;
-    lo = MEM32(dev + 0x10);
-    hi = MEM32(dev + 0x14);
+    lo = MEM32(dev + 0x24);         /* the ring (Loons 4531; Mad Dash's 3925: 0x10, 0x14) */
+    hi = MEM32(dev + 0x28);
     ring = lo < hi && hi - lo <= 0x4000000u && p >= lo && p < hi && cur >= lo && cur <= hi;
     if (!p || (!ring && (cur < p || cur - p > 0x400000u))) {
         pb_mark = cur;
@@ -726,62 +749,60 @@ void sub_00246960(void)
  * the library's tables at draw time (D3D__RenderState, D3D__TextureState),
  * which also covers the game's inline writes to them. */
 
-#define RS_BASE 0x0024BE88u   /* D3D_g_RenderState (XbSymbolDatabase) */
-#define TS_BASE 0x0024BC88u   /* D3D_g_DeferredTextureState[4][32] (XbSymbolDatabase) */
+#define RS_BASE 0x0021EFB8u   /* D3D_g_RenderState (XbSymbolDatabase, Loons) */
+#define TS_BASE 0x0021EDB8u   /* D3D_g_DeferredTextureState[4][32] (XbSymbolDatabase, Loons) */
 #define RS(i)    MEM32(RS_BASE + 4u * (i))
 #define TS(s, i) MEM32(TS_BASE + 128u * (s) + 4u * (i))
 
-/* D3DRENDERSTATETYPE in 3925, as far as used here (docs/loons-facts.md):
- * simple states 0-81 (57-81 as in 4134 and 4928), deferred 82-115 (4928's
- * minus 10: FOGENABLE 82 is XbSymbolDatabase's D3DRS_FogEnable, the point
- * states 106-113 are what LazySetPointParams reads), complex from 116, each
- * the slot its setter writes (ZENABLE 123, STENCILENABLE 124, STENCILFAIL
- * 125, CULLMODE 127, TEXTUREFACTOR 128, SHADOWFUNC 135, FOGCOLOR 118). */
+/* D3DRENDERSTATETYPE in Loons' 4531, as far as used here: simple states
+ * 0-82 (57-81 as in Mad Dash's 3925; 4531 adds one), deferred 83-117 (Mad
+ * Dash's plus one: FOGENABLE 83 is XbSymbolDatabase's D3DRS_FogEnable),
+ * complex from 118 (PSTEXTUREMODES), each the slot its setter writes in
+ * Loons (ZENABLE 125, STENCILENABLE 126, STENCILFAIL 127, FRONTFACE 128,
+ * CULLMODE 129, TEXTUREFACTOR 130, SHADOWFUNC 138, FOGCOLOR 120). */
 enum {
     RS_ZFUNC = 57, RS_ALPHAFUNC = 58, RS_ALPHABLENDENABLE = 59, RS_ALPHATESTENABLE = 60,
     RS_ALPHAREF = 61, RS_SRCBLEND = 62, RS_DESTBLEND = 63, RS_ZWRITEENABLE = 64,
     RS_COLORWRITEENABLE = 67, RS_STENCILZFAIL = 68, RS_STENCILPASS = 69, RS_STENCILFUNC = 70,
     RS_STENCILREF = 71, RS_STENCILMASK = 72, RS_STENCILWRITEMASK = 73, RS_BLENDOP = 74,
     RS_POLYGONOFFSETZSLOPESCALE = 77, RS_POLYGONOFFSETZOFFSET = 78, RS_SOLIDOFFSETENABLE = 81,
-    RS_FOGENABLE = 82, RS_FOGTABLEMODE = 83, RS_FOGSTART = 84, RS_FOGEND = 85, RS_FOGDENSITY = 86,
-    RS_LIGHTING = 92, RS_SPECULARENABLE = 93, RS_COLORVERTEX = 95,
-    RS_SPECULARMATERIALSOURCE = 100, RS_DIFFUSEMATERIALSOURCE = 101,
-    RS_AMBIENTMATERIALSOURCE = 102, RS_EMISSIVEMATERIALSOURCE = 103, RS_AMBIENT = 105,
-    RS_POINTSIZE = 106, RS_POINTSIZE_MIN = 107, RS_POINTSPRITEENABLE = 108,
-    RS_POINTSCALEENABLE = 109, RS_POINTSCALE_A = 110, RS_POINTSIZE_MAX = 113,
-    RS_FOGCOLOR = 118,
-    RS_ZENABLE = 123, RS_STENCILENABLE = 124, RS_STENCILFAIL = 125, RS_CULLMODE = 127,
-    RS_TEXTUREFACTOR = 128,
-    RS_SHADOWFUNC = 135,
+    RS_FOGENABLE = 83, RS_FOGTABLEMODE = 84, RS_FOGSTART = 85, RS_FOGEND = 86, RS_FOGDENSITY = 87,
+    RS_LIGHTING = 93, RS_SPECULARENABLE = 94, RS_COLORVERTEX = 96,
+    RS_SPECULARMATERIALSOURCE = 101, RS_DIFFUSEMATERIALSOURCE = 102,
+    RS_AMBIENTMATERIALSOURCE = 103, RS_EMISSIVEMATERIALSOURCE = 104, RS_AMBIENT = 106,
+    RS_POINTSIZE = 107, RS_POINTSIZE_MIN = 108, RS_POINTSPRITEENABLE = 109,
+    RS_POINTSCALEENABLE = 110, RS_POINTSCALE_A = 111, RS_POINTSIZE_MAX = 114,
+    RS_FOGCOLOR = 120,
+    RS_ZENABLE = 125, RS_STENCILENABLE = 126, RS_STENCILFAIL = 127, RS_CULLMODE = 129,
+    RS_TEXTUREFACTOR = 130,
+    RS_SHADOWFUNC = 138,
 };
 
-/* D3DDevice_SetRenderState_Simple(method header in ecx, value in edx):
+/* D3DDevice_SetRenderState_Simple(method header in ecx, value in edx), Loons
+ * 0x00210920 (Mad Dash 0x0023C250):
  * writes one NV2A method to the push buffer. The XDK's inline
  * SetRenderState stores the value in the table first, but the game calls it
  * directly too (0x001F0720, 0x001F0E50), so the table we read at draw time
  * would miss those: record the value under the state whose method it is,
  * from the library's own table (0x002A29A8: the full header, for states
  * 0-81). */
-#define RS_ENCODE 0x002A29A8u
-#if LOONS_PARKED /* Loons: re-find in Loons (XDK 4531); Mad Dash address */
-void sub_0023C250_enter(void)
+#define RS_ENCODE 0x002882F8u   /* Loons: SetRenderStateNotInline reads it */
+void sub_00210920_enter(void)
 {
-    static uint32_t method[82];
+    static uint32_t method[83];
     static bool ready;
 
-    d3d_trace_call(0x0023C250u, "D3DDevice_SetRenderState_Simple", 0);
     if (!ready) {
-        for (int i = 0; i < 82; i++)
+        for (int i = 0; i < 83; i++)
             method[i] = MEM32(RS_ENCODE + 4u * (uint32_t)i);
         ready = true;
     }
-    for (int i = 57; i < 82; i++)
+    for (int i = 57; i < 83; i++)
         if (method[i] == g_ecx) {
             RS(i) = g_edx;
             return;
         }
 }
-#endif
 /* D3DTEXTURESTAGESTATETYPE: as in 4134 (SetTextureState_TexCoordIndex,
  * 0x002AFF70, writes index 28). */
 enum {
@@ -954,7 +975,8 @@ static uint32_t light_vertex(const float p[3], const float n[3], uint32_t vdiffu
  * static device). Our hook writes the copy too (shadow_constants), for a
  * pure device. It is read at each draw. */
 
-#define VSH_SHADOW 0x00249B50u
+#define VSH_SHADOW 0x0021CE28u   /* Loons: the static device 0x0021C290 + 0xB98 */
+
 
 static float vconst[LOONS_VSH_CONSTANTS][4];
 
@@ -1065,24 +1087,42 @@ static void program_inputs(loons_vsh_program *p)
 
 /* D3DDevice_SetPixelShaderConstant's float4 constants 0-15, routed to a
  * stage's C0/C1 by the definition's PSC0Mapping/PSC1Mapping (a nibble per
- * stage, 0xF = the definition's own PSConstant value). Mad Dash links no
- * SetPixelShaderConstant, so none is ever set: every stage uses its
- * definition's own constants. */
+ * stage, 0xF = the definition's own PSConstant value). Mad Dash linked no
+ * SetPixelShaderConstant; Loons does (its title screen's shader multiplies
+ * by them: unset, it drew black). */
 static float psconst[16][4];
 static bool psconst_set[16];
+
+/* D3DDevice_SetPixelShaderConstant(Register, pConstantData, ConstantCount):
+ * `ret 0xc`, float4 each. Loons 0x0020E430. */
+extern void sub_0020E430_gen(void);
+void sub_0020E430(void)
+{
+    uint32_t reg = MEM32(g_esp + 4), src = MEM32(g_esp + 8), n = MEM32(g_esp + 12);
+
+    for (uint32_t i = 0; src && i < n && reg + i < 16; i++) {
+        for (int c = 0; c < 4; c++) {
+            uint32_t bits = MEM32(src + 16 * i + 4 * (uint32_t)c);
+            memcpy(&psconst[reg + i][c], &bits, 4);
+        }
+        psconst_set[reg + i] = true;
+    }
+    sub_0020E430_gen();
+}
+
 
 
 /* D3DDevice_SetPixelShader(Handle): `ret 4`. 0 = fixed-function stages,
  * otherwise the definition at handle + 8 drives the register combiners in
  * ff.frag (SetPixelShaderProgram, 0x00247530, makes such a handle in the
  * device at +0x464 for a bare definition, and calls this).
- * Each new one is logged with its definition. */
-#if LOONS_PARKED /* Loons: re-find in Loons (XDK 4531); Mad Dash address */
-extern void sub_00247570_gen(void);
-void sub_00247570(void)
+ * Each new one is logged with its definition. Loons 0x0020E260 (Mad Dash
+ * 0x00247570). */
+extern void sub_0020E260_gen(void);
+void sub_0020E260(void)
 {
     WRAP_BEGIN(1);
-    sub_00247570_gen();
+    sub_0020E260_gen();
     if (a[0] != st.pshader && a[0]) {
         static uint32_t seen[64];
         static int nseen;
@@ -1108,7 +1148,6 @@ void sub_00247570(void)
      * the graffiti shader's channel selectors and hid layers of the tag. */
     memset(psconst_set, 0, sizeof psconst_set);
 }
-#endif
 
 /* ── Draws ────────────────────────────────────────────────────────────── */
 
@@ -3297,9 +3336,8 @@ static void imm_set(uint32_t reg, float a, float b, float c, float d)
         memcpy(imm.tc[reg - VDE_TEXCOORD0], v, sizeof v);
 }
 
-/* D3DDevice_Begin(PrimitiveType): `ret 4` */
-#if LOONS_PARKED /* Loons: re-find in Loons (XDK 4531); Mad Dash address */
-void sub_00247B30(void)
+/* D3DDevice_Begin(PrimitiveType): `ret 4`. Loons 0x00219730. */
+void sub_00219730(void)
 {
     state_init();
     imm.active = true;
@@ -3316,40 +3354,45 @@ void sub_00247B30(void)
     memset(imm.tc, 0, sizeof imm.tc);
     g_esp += 4 + 4;
 }
-#endif
 
-/* D3DDevice_SetVertexData2f(Register, a, b): `ret 0xc` */
-#if LOONS_PARKED /* Loons: re-find in Loons (XDK 4531); Mad Dash address */
-void sub_00247A40(void)
+/* Outside Begin/End a SetVertexData* sets the attribute the draws use when
+ * no array feeds it: the library's own method is written for that, and
+ * nothing is latched here. */
+#define IMM_OUTSIDE(gen) do { if (!imm.active) { gen(); return; } } while (0)
+
+/* D3DDevice_SetVertexData2f(Register, a, b): `ret 0xc`. Loons 0x00219640. */
+extern void sub_00219640_gen(void);
+void sub_00219640(void)
 {
+    IMM_OUTSIDE(sub_00219640_gen);
     imm_set(MEM32(g_esp + 4), f32(g_esp + 8), f32(g_esp + 12), 0.0f, 1.0f);
     g_esp += 4 + 12;
 }
-#endif
 
-/* D3DDevice_SetVertexDataColor(Register, D3DCOLOR): `ret 8` */
-#if LOONS_PARKED /* Loons: re-find in Loons (XDK 4531); Mad Dash address */
-void sub_00247AE0(void)
+/* D3DDevice_SetVertexData4ub(Register, a, b, c, d): `ret 0x14`, each byte
+ * a dword, 0-255 as 0-1. Loons 0x002196E0 (4531 has it where Mad Dash's
+ * 3925 had SetVertexDataColor). */
+extern void sub_002196E0_gen(void);
+void sub_002196E0(void)
 {
-    float c[4];
-    unpack_d3dcolor(MEM32(g_esp + 8), c);
-    imm_set(MEM32(g_esp + 4), c[0], c[1], c[2], c[3]);
-    g_esp += 4 + 8;
+    IMM_OUTSIDE(sub_002196E0_gen);
+    imm_set(MEM32(g_esp + 4), (float)(MEM32(g_esp + 8) & 0xFF) / 255.0f, (float)(MEM32(g_esp + 12) & 0xFF) / 255.0f,
+            (float)(MEM32(g_esp + 16) & 0xFF) / 255.0f, (float)(MEM32(g_esp + 20) & 0xFF) / 255.0f);
+    g_esp += 4 + 20;
 }
-#endif
 
-/* D3DDevice_SetVertexData4f(Register, a, b, c, d): `ret 0x14` */
-#if LOONS_PARKED /* Loons: re-find in Loons (XDK 4531); Mad Dash address */
-void sub_00247A80(void)
+/* D3DDevice_SetVertexData4f(Register, a, b, c, d): `ret 0x14`. Loons
+ * 0x00219680. */
+extern void sub_00219680_gen(void);
+void sub_00219680(void)
 {
+    IMM_OUTSIDE(sub_00219680_gen);
     imm_set(MEM32(g_esp + 4), f32(g_esp + 8), f32(g_esp + 12), f32(g_esp + 16), f32(g_esp + 20));
     g_esp += 4 + 20;
 }
-#endif
 
-/* D3DDevice_End(): `ret` */
-#if LOONS_PARKED /* Loons: re-find in Loons (XDK 4531); Mad Dash address */
-void sub_00247B70(void)
+/* D3DDevice_End(): `ret`. Loons 0x00219770. */
+void sub_00219770(void)
 {
     draws_called++;
     pb_catch_up();
@@ -3433,7 +3476,6 @@ void sub_00247B70(void)
     imm.active = false;
     g_esp += 4;
 }
-#endif
 
 
 /* LOONS_PB_TRACE=frame: the arrays and texture stages at each draw of it. */
@@ -3483,68 +3525,55 @@ void sub_0023D910(void)
 
 /* D3DDevice_SelectVertexShader(Handle, Address): `ret 8`. The next draws
  * run the program at Address (the handle's declaration is the arrays the
- * game writes itself). */
-#if LOONS_PARKED /* Loons: re-find in Loons (XDK 4531); Mad Dash address */
-extern void sub_0023D980_gen(void);
-void sub_0023D980(void)
+ * game writes itself). Loons 0x0020DB30. */
+extern void sub_0020DB30_gen(void);
+void sub_0020DB30(void)
 {
     prog_start = MEM32(g_esp + 8);
     prog_selected = true;
     st.vshader = MEM32(g_esp + 4);
-    sub_0023D980_gen();
+    sub_0020DB30_gen();
 }
-#endif
 
 /* D3DDevice_SetVertexShader(Handle): `ret 4`. An FVF code (fixed function)
- * or a created shader (bit 0); Mad Dash's title draws through programs
- * (SelectVertexShader) only. */
-#if LOONS_PARKED /* Loons: re-find in Loons (XDK 4531); Mad Dash address */
-extern void sub_0023DC50_gen(void);
-void sub_0023DC50(void)
+ * or a created shader (bit 0). Loons 0x0020DE20. For a created shader the
+ * draw takes the program from the methods the library writes for it
+ * (draw_prepare); Mad Dash drew through SelectVertexShader only. */
+extern void sub_0020DE20_gen(void);
+void sub_0020DE20(void)
 {
     WRAP_BEGIN(1);
-    sub_0023DC50_gen();
+    sub_0020DE20_gen();
     st.vshader = a[0];
     prog_selected = false;
-    if (a[0] & 1) {
-        static int warned;
-        if (!warned++)
-            SDL_Log("d3d: SetVertexShader with a created shader 0x%08x: not handled yet", a[0]);
-    }
 }
-#endif
 
-/* D3DDevice_SetTexture(Stage, pTexture): `ret 8`. Used for the movie's
- * picture (Bink's texture); the library writes the stage to the GPU only
- * at its next draw, which we replace, so the stage is taken from here. */
-#if LOONS_PARKED /* Loons: re-find in Loons (XDK 4531); Mad Dash address */
-extern void sub_0023B6F0_gen(void);
-void sub_0023B6F0(void)
+/* D3DDevice_SetTexture(Stage, pTexture): `ret 8`. Loons 0x00210090. The
+ * library writes the stage to the GPU only at its next draw (SetStateVB,
+ * which draw_prepare runs); the stage is also taken from here. */
+extern void sub_00210090_gen(void);
+void sub_00210090(void)
 {
     WRAP_BEGIN(2);
-    sub_0023B6F0_gen();
+    sub_00210090_gen();
     if (a[0] < 4) {
         st.tex[a[0]] = a[1];
         nv.tex_api[a[0]] = true;
     }
 }
-#endif
 
 /* D3DDevice_SetVertexShaderConstant(Register, pConstantData, ConstantCount):
- * `ret 0xc`; NV2A slot = Register + 96. */
-#if LOONS_PARKED /* Loons: re-find in Loons (XDK 4531); Mad Dash address */
-extern void sub_0023DD30_gen(void);
-void sub_0023DD30(void)
+ * `ret 0xc`; NV2A slot = Register + 96. Loons 0x0020DF80. */
+extern void sub_0020DF80_gen(void);
+void sub_0020DF80(void)
 {
     shadow_constants(MEM32(g_esp + 4) + 96u, MEM32(g_esp + 8), 4u * MEM32(g_esp + 12));
-    sub_0023DD30_gen();
+    sub_0020DF80_gen();
 }
-#endif
 
-/* D3DDevice_SetTransform(State, pMatrix): `ret 8` */
-#if LOONS_PARKED /* Loons: re-find in Loons (XDK 4531); Mad Dash address */
-extern void sub_0023B120_gen(void);
-void sub_0023B120(void)
+/* D3DDevice_SetTransform(State, pMatrix): `ret 8`. Loons 0x0020EF80. */
+extern void sub_0020EF80_gen(void);
+void sub_0020EF80(void)
 {
     WRAP_BEGIN(2);
     state_init();
@@ -3553,15 +3582,13 @@ void sub_0023B120(void)
             uint32_t bits = MEM32(a[1] + 4 * (uint32_t)i);
             memcpy(&st.mat[a[0]][i], &bits, 4);
         }
-    sub_0023B120_gen();
+    sub_0020EF80_gen();
 }
-#endif
 
 /* D3DDevice_SetViewport(pViewport): `ret 4`. D3DVIEWPORT8 {X, Y, Width,
- * Height, float MinZ, float MaxZ}. */
-#if LOONS_PARKED /* Loons: re-find in Loons (XDK 4531); Mad Dash address */
-extern void sub_0023B590_gen(void);
-void sub_0023B590(void)
+ * Height, float MinZ, float MaxZ}. Loons 0x0020FC60. */
+extern void sub_0020FC60_gen(void);
+void sub_0020FC60(void)
 {
     WRAP_BEGIN(1);
     if (a[0]) {
@@ -3570,44 +3597,110 @@ void sub_0023B590(void)
         st.vp_y = MEM32(a[0] + 4);
         st.vp_w = MEM32(a[0] + 8);
         st.vp_h = MEM32(a[0] + 12);
+        {   /* Clipped to the render target, as the library does: Loons
+             * asks for 0x80000000 x 0x80000000, all of it. */
+            int rtw, rth;
+            target_size(&rtw, &rth);
+            if (st.vp_x > (uint32_t)rtw)
+                st.vp_x = (uint32_t)rtw;
+            if (st.vp_y > (uint32_t)rth)
+                st.vp_y = (uint32_t)rth;
+            if ((uint64_t)st.vp_x + st.vp_w > (uint64_t)rtw)
+                st.vp_w = (uint32_t)rtw - st.vp_x;
+            if ((uint64_t)st.vp_y + st.vp_h > (uint64_t)rth)
+                st.vp_h = (uint32_t)rth - st.vp_y;
+        }
         memcpy(&st.vp_minz, &z0, 4);
         memcpy(&st.vp_maxz, &z1, 4);
         st.have_viewport = true;
+
     }
-    sub_0023B590_gen();
+    sub_0020FC60_gen();
 }
-#endif
 
 /* ── Draws ───────────────────────────────────────────────────────────── */
 
+/* Loons: before a draw the library flushes its lazy state into the push
+ * buffer: CDevice::SetStateVB (0x002140C0, thiscall, one argument: the
+ * base vertex index; `ret 4`) for the stream draws, SetStateUP
+ * (0x00214260, no argument) for DrawVerticesUP. Its vertex arrays,
+ * texture stages, states and the vertex program it selects are read back
+ * from there. Mad Dash's game wrote its arrays itself and needed neither. */
+extern void sub_002140C0(void);
+extern void sub_00214260(void);
+
+static void draw_prepare(bool up, uint32_t base_vertex)
+{
+    uint32_t sp = g_esp, dev = MEM32(D3D_DEVICE_PTR);
+
+    if (!dev)
+        return;
+    if (!up)
+        PUSH32(g_esp, base_vertex);
+    PUSH32(g_esp, up ? 0x00219177u : 0x002192D2u);     /* as from the draw */
+    g_ecx = dev;
+    if (up)
+        sub_00214260();
+    else
+        sub_002140C0();
+    g_esp = sp;
+    pb_catch_up();
+    if (st.vshader & 1) {           /* a created shader: a program or not */
+        prog_selected = nv_exec_seen && nv_exec_mode == 2;
+        prog_start = nv_prog_start;
+    }
+}
+
 /* D3DDevice_DrawVertices(PrimitiveType, StartVertex, VertexCount): `ret 0xc`.
- * Replaced: nothing reads the push buffer, so the library's own draw
- * methods are not needed. */
-#if LOONS_PARKED /* Loons: re-find in Loons (XDK 4531); Mad Dash address */
-void sub_00247730(void)
+ * Loons 0x002192C0. Replaced: nothing reads the push buffer, so the
+ * library's own draw methods are not needed. */
+void sub_002192C0(void)
 {
     uint32_t type = MEM32(g_esp + 4), start = MEM32(g_esp + 8), n = MEM32(g_esp + 12);
 
     draws_called++;
-    pb_catch_up();
+    draw_prepare(false, 0);
     pb_trace_draw("DrawVertices", type, n);
     if (n)
         submit(type, nv_array_base(0), nv.va_format[0] >> 8, start, n, sequential(n), n);
     g_eax = 0;
     g_esp += 4 + 12;
 }
-#endif
+
+/* D3DDevice_DrawVerticesUP(PrimitiveType, VertexCount, pVertexData,
+ * Stride): `ret 0x10`. Loons 0x00219160. The vertices are the game's own
+ * memory: a fixed-function draw reads them there. A program's inputs would
+ * need the declaration's offsets in the vertex: not done yet. */
+void sub_00219160(void)
+{
+    uint32_t type = MEM32(g_esp + 4), n = MEM32(g_esp + 8), data = MEM32(g_esp + 12), stride = MEM32(g_esp + 16);
+
+    draws_called++;
+    draw_prepare(true, 0);
+    pb_trace_draw("DrawVerticesUP", type, n);
+    if (prog_selected) {
+        static int warned;
+        if (!warned++)
+            SDL_Log("d3d: DrawVerticesUP with a vertex program: not drawn yet");
+        draws_dropped++;
+    } else if (n && data)
+        submit(type, data, stride, 0, n, sequential(n), n);
+    g_eax = 0;
+    g_esp += 4 + 16;
+}
 
 /* D3DDevice_DrawIndexedVertices(PrimitiveType, VertexCount, pIndexData):
- * `ret 0xc`; 16-bit indices into the arrays. */
-#if LOONS_PARKED /* Loons: re-find in Loons (XDK 4531); Mad Dash address */
-void sub_002477D0(void)
+ * `ret 0xc`; 16-bit indices into the arrays, which SetStateVB placed at
+ * the base vertex SetIndices gave (the device at +0x1C). Loons
+ * 0x00219360. */
+void sub_00219360(void)
 {
     uint32_t type = MEM32(g_esp + 4), n = MEM32(g_esp + 8), pidx = MEM32(g_esp + 12);
+    uint32_t dev = MEM32(D3D_DEVICE_PTR);
     static uint32_t *order, cap;
 
     draws_called++;
-    pb_catch_up();
+    draw_prepare(false, dev ? MEM32(dev + 0x1C) : 0);
     pb_trace_draw("DrawIndexedVertices", type, n);
     if (n && pidx) {
         const uint16_t *idx = (const uint16_t *)XBOX_PTR(pidx);
@@ -3624,7 +3717,7 @@ void sub_002477D0(void)
     g_eax = 0;
     g_esp += 4 + 12;
 }
-#endif
+
 
 /* ── Warm reboot (src/guest/guest.c) ──────────────────────────────────────
  * The title boots again in place: everything here that remembers a guest

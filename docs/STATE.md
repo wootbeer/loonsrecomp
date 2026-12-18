@@ -9,11 +9,11 @@ xboxrecomp patches, renamed for Loons (`LoonsRecomp`, `loonsrecomp.ini`,
 The USA `default.xbe` (IG-006, XDK 4531) recompiles (16,920 functions, 70
 C files) and the whole thing builds and links on Linux. On the owner's
 clean disc image (an earlier one was damaged, `docs/loons-facts.md`) the
-title boots without a crash: loads its shaders, fonts, text and packs,
-creates the device, opens controller 1, plays the Infogrames, WB, Warthog
-and intro movies at 59.94 fps, then loads the Jungle level (`JU`: loading
-screen, animations, packs), likely the attract demo. Nothing is drawn yet
-(draw path parked) and there is no sound (DirectSound parked).
+title boots and draws: the Infogrames, WB, Warthog and intro movies, the
+title screen, and after it the attract demo (character intros in the
+spotlight, then a level played by the computer, e.g. the saloon), with
+nothing dropped. No sound yet (DirectSound parked); input untested beyond
+the controller being opened.
 
 ## How it fits together
 
@@ -25,50 +25,45 @@ screen, animations, packs), likely the attract demo. Nothing is drawn yet
   `recomp.py` skips (`strip_parked`): they hook nothing until re-found in
   Loons and taken out. Comments inside them, and in the rest of
   `src/hle/`, describe Mad Dash unless they say Loons.
-- Re-found in Loons (`src/hle/d3d_hle.c`): BlockUntilVerticalBlank,
-  Direct3D_CreateDevice, Clear, Swap (4531 has Swap, as Orta's 4928; Mad
-  Dash's 3925 ended frames with Present), CDevice::KickOff (Orta's shape,
-  4531 offsets), D3D_BlockOnTime; D3D_g_pDevice and the vblank callback
-  offset. `src/hle/input_hle.c`: XInitDevices, XGetDevices,
-  XGetDeviceChanges, XInputOpen/Close/GetState, plus XInputGetCapabilities
-  and XInputSetState (rumble; Loons uses both, Mad Dash neither) from Orta.
-- Still parked: the whole draw path (render states, textures, vertex
-  programs, draws, Begin/End, push-buffer reader), all of DirectSound,
-  the call-trace hooks (`d3d_calltrace.c`, regenerate with
+- Re-found in Loons (`src/hle/d3d_hle.c`, its header lists them): the
+  frame clock, CreateDevice, Clear, Swap, KickOff, the state tables
+  (render states shifted from 3925: simple 0-82, deferred +1, complex +2),
+  the push-buffer ring (device +0x24/+0x28), and the draw path. Loons draws
+  through the API, so each draw hook first runs the library's own state
+  flush (`CDevice::SetStateVB`/`SetStateUP`, `draw_prepare`) and reads the
+  methods it wrote; a created vertex shader's program is followed through
+  SET_TRANSFORM_EXECUTION_MODE/PROGRAM_START. New for Loons:
+  DrawVerticesUP (the movies), SetPixelShaderConstant (the title screen),
+  SetViewport clipped to the target (Loons asks for 0x80000000 square).
+  `src/hle/input_hle.c`: XInitDevices, XGetDevices, XGetDeviceChanges,
+  XInputOpen/Close/GetState, XInputGetCapabilities, XInputSetState.
+- Still parked: Begin/EndPushBuffer and LoadVertexShaderProgram (not seen
+  in Loons), DrawVerticesUP with a vertex program (logged, not drawn), all
+  of DirectSound, the call-trace hooks (`d3d_calltrace.c`, regenerate with
   `tools/gen_d3d_calltrace.py --symbols build/xdk_symbols.txt`), and Mad
   Dash's game hooks (`stream_wait.c`, `widescreen.c`, `unlocks.c`,
-  `logos.c`, `bink_diff.c`). Data addresses outside parked blocks
-  (`RS_BASE`, `TS_BASE`, `RS_ENCODE`, `VSH_SHADOW`, Mad Dash's game
-  addresses in `d3d_hle.c`) are still Mad Dash's.
+  `logos.c`, `bink_diff.c`, the text hooks in `d3d_hle.c`).
 - `src/assets.c`: a game folder needs `default.xbe` and `StartUp` (the
   disc's layout, `docs/loons-facts.md`), and refuses a damaged extraction
   (warthog.bik not starting with "BIK").
 
 ## Next
 
-1. Re-find the draw path (render states, textures, draws) in 4531 so the
-   movies and menus show.
-   Expect `[ICALL] Failed to resolve VA` lines: add them to
-   `tools/loons_seeds.json` as `"observed": true`.
-2. DirectSound (DSOUND 4531): DirectSoundCreate 0x00249E80 and the methods
+1. DirectSound (DSOUND 4531): DirectSoundCreate 0x00249E80 and the methods
    XbSymbolDatabase names; find CreateSoundBuffer, DirectSoundCreateStream,
    Release and the listener setters by disassembly. 4531 is closer to Orta's
    4928 than to Mad Dash's 3936 (DSMIXBINS pointers rather than masks?
    check): compare both repos' `dsound_hle.c` before choosing a base.
-3. The draw path: find out whether Loons writes NV2A methods itself (Mad
-   Dash's push-buffer reader) or draws through the D3D API (Orta's path),
-   then re-find SetRenderState_*/SetTextureState_*, SetTexture,
-   SetStreamSource, SetIndices, Draw*, vertex shader and pixel shader entry
-   points (all in `build/xdk_symbols.txt`), render-state indices from
-   Loons' own setters.
-4. Bink movies (`video\warthog.bik` at boot): Mad Dash's Bink fixes (patch
-   0046 cpuid, 0048 movsx) are in; the movie's texture path (SetTexture
-   hook) and DirectSound stream come with 2 and 3.
-5. Then the extras, as Orta Recomp and Mad Dash Recomp have them:
+   Expect `[ICALL] Failed to resolve VA` lines: add them to
+   `tools/loons_seeds.json` as `"observed": true`.
+2. Play it with a controller on Windows: menus, a match, every level;
+   compare with the console for missing effects (fog, lights, render
+   targets: SetRenderTarget is not hooked).
+3. Then the extras, as Orta Recomp and Mad Dash Recomp have them:
    widescreen, frame interpolation, local multiplayer (4 players; the game's
    own split-screen/multiplayer to be learned), cheats, skip logos, sound
    packs or reverb as fits.
-6. An app icon of our own (`tools/make_icon.py` still draws Mad Dash's paw
+4. An app icon of our own (`tools/make_icon.py` still draws Mad Dash's paw
    print), Android (`android/`, renamed only, never built for Loons; touch
    labels are Orta's).
 
