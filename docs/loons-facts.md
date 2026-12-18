@@ -86,9 +86,26 @@ g_DeviceType_Gamepad 0x0027F534. The game's controller code is at
 0x00059000-0x0005A600; it uses rumble (XInputSetState) and
 XInputGetCapabilities.
 
-DirectSound: DirectSoundCreate 0x00249E80, DirectSoundDoWork 0x00248214,
-DirectSoundUseFullHRTF 0x002470BE, the IDirectSoundBuffer_*,
-IDirectSoundStream_* and CDirectSound* methods in `build/xdk_symbols.txt`.
-Not named by XbSymbolDatabase (find by disassembly):
-IDirectSound_CreateSoundBuffer, DirectSoundCreateStream, IDirectSound_Release,
-the listener setters, DownloadEffectsImage.
+DirectSound (DSOUND 4531, laid out as Orta's 4928: DSMIXBINS lists, the
+full HRTF): DirectSoundCreate 0x00249E80 (`ret 0xc`), DirectSoundDoWork
+0x00248214, DirectSoundUseFullHRTF 0x002470BE, the IDirectSoundBuffer_*,
+IDirectSoundStream_* and CDirectSoundStream_* methods in
+`build/xdk_symbols.txt`. Not named there, found from the game's call sites
+(`this` is passed less 8, as the C wrappers do): IDirectSound_Release
+0x0024708D, GetCaps 0x00247FE0, DownloadEffectsImage 0x00247FFC,
+GetEffectData 0x00248023, SetEffectData 0x0024804A,
+CommitDeferredSettings 0x00248074, SetMixBinHeadroom 0x0024808C,
+EnableHeadphones 0x00248E88, SynchPlayback 0x00248EA4, SetDistanceFactor
+0x00249870, SetDopplerFactor 0x00249894, SetOrientation 0x002498B8,
+SetPosition 0x00249902, SetVelocity 0x00249937, SetI3DL2Listener
+0x0024996C, CreateSoundStream 0x00249BEB and CreateSoundBuffer 0x00249CC6
+(`ret 0x10` both). The CDirectSoundStream vtable is 0x002C67C8 (constructor
+0x002497A1); default mix bins 0x00247411 (3D: list 0x00264EBC, else by
+channels / 2 from 0x002526A4); full-HRTF lookup 0x0024B38B (index
+0x00263EF0, filter pairs 0x00252930); the 3D distance gain 0x0024AF97 (a
+rolloff curve's points are linear gains). Loons' sounds: Bink's stereo
+buffer (SetBufferData, Lock), mono 3D ADPCM buffers and streams (min
+distance 1, max 4000, a one-point rolloff curve of 0) and the music and
+speech streams; the game's fades (0x001AA180) can send volumes above 0 dB,
+which the APU takes as silence. XWaveFileCreateMediaObject 0x0024823D and
+the WMA decoder stay recompiled.

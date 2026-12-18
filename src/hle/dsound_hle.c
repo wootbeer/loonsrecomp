@@ -1,22 +1,21 @@
-/* Loons Recomp: DirectSound from Mad Dash Recomp (XDK 3936). The hooks
- * in `#if LOONS_PARKED` blocks are still at Mad Dash's addresses; the
- * rest say their Loons (XDK 4531) address. */
 /*
- * DirectSound for Mad Dash Racing, replaced at its API.
+ * DirectSound for Loons, replaced at its API.
  *
  * Carried over from Orta Recomp's src/hle/dsound_hle.c (first written for
- * JSRF), re-addressed for Mad Dash's DSOUND 3936 from XbSymbolDatabase
- * names; every `ret N` checked in Mad Dash's own code. Where 3936 differs
- * from Orta's 4928 it says so: mix bins are bit masks (bit n = mix bin n)
- * in DSBUFFERDESC, DSSTREAMDESC and SetMixBins, not DSMIXBINS lists; the
- * 3D filters are the "light" HRTF (azimuth only).
+ * JSRF), with Mad Dash Recomp's fixes (Bink's own buffer memory, 3D
+ * streams, warm reboot). Re-addressed for Loons' DSOUND 4531 from
+ * XbSymbolDatabase names and the game's call sites; every `ret N` checked
+ * in Loons' own code. 4531 is laid out as Orta's 4928: mix bins are
+ * DSMIXBINS lists ({count, pointer to {bin, volume} pairs}), the 3D
+ * filters the full HRTF (DirectSoundUseFullHRTF).
  *
  * The title links the XDK's DirectSound library, which drives the Xbox's
- * MCPX audio processor directly; with no such hardware its voice lists are
- * never set up and CMcpxAPU_Commit3dSettings loops for ever. Every
- * DirectSound entry point the game (and Bink's audio) calls is replaced
- * here and routed to our mixer (src/audio/mixer.c). The library's
- * internals are then never reached.
+ * MCPX audio processor directly. With no such hardware nothing it plays is
+ * heard, so every DirectSound entry point the game (and Bink's audio) calls
+ * is replaced here and routed to our mixer (src/audio/mixer.c). The
+ * library's internals are then never reached. XWaveFileCreateMediaObject
+ * (0x0024823D) and the WMA decoder stay the game's own: they only read
+ * files and decode, into packets the game hands our streams.
  *
  * Conventions: each function is __stdcall. At entry g_esp points at the
  * return address and argument n is at g_esp + 4 + 4n. Each one pops the
@@ -28,12 +27,11 @@
  *
  * The DSP effects image (the XDK's dsstdfx.bin) is accepted, not run: its
  * I3DL2 reverb is ours (src/audio/reverb.c), driven by SetI3DL2Listener
- * and each voice's I3DL2 room level, which is all Mad Dash sets (its
- * SetI3DL2Source calls give 0 for the HF levels, rolloff, obstruction and
- * occlusion). Not implemented: those four if a title sets them, 3D streams.
+ * and each voice's I3DL2 levels. Not implemented yet, accepted and
+ * recorded: obstruction and occlusion, cones and Doppler.
  *
- * LOONS_DSOUND_TRACE=1 logs every call; LOONS_HRTF=n sets the HRTF filters'
- * scale (below).
+ * LOONS_DSOUND_TRACE=1 logs the calls (2 also the polls and positions);
+ * LOONS_HRTF=n sets the HRTF filters' scale (below).
  */
 
 #include "recomp_types.h"
@@ -59,8 +57,9 @@
 
 #define TAG_DSOUND  0x534F4450u     /* "PDOS" */
 #define TAG_BUFFER  0x464F4450u     /* "PDOF" */
+#define TAG_STREAM  0x53524450u     /* "PDRS" */
 
-/* Object layout in guest memory. */
+/* Buffer object layout in guest memory. */
 #define OBJ_TAG     0
 #define OBJ_VOICE   4
 #define OBJ_REFS    8
@@ -69,9 +68,18 @@
 #define OBJ_OWN     20   /* memory we allocated for it, freed with it */
 #define OBJ_SIZE    32
 
+/* Stream object layout: the library's vtable first (see "IDirectSoundStream"). */
+#define STR_VTBL    0
+#define STR_TAG     4
+#define STR_VOICE   8
+#define STR_REFS    12
+#define STR_INDEX   16
+#define STR_SIZE    32
+
 static uint32_t the_dsound;
 
-/* 3D state of DSBCAPS_CTRL3D buffers, by voice id (see "3D sound"). */
+/* 3D state of DSBCAPS_CTRL3D buffers and DSSTREAMCAPS_CTRL3D streams, by
+ * voice id (see "3D sound"). */
 #define DS3DMODE_HEADRELATIVE 1
 #define DS3DMODE_DISABLE      2
 #define MAX_3D                513     /* voice ids are 1..512 */
@@ -80,10 +88,14 @@ static struct {
     float pos[3], front[3], top[3], rolloff;
 } listener = { {0, 0, 0}, {0, 0, 1}, {0, 1, 0}, 1.0f };
 
+#define MAX_CURVE             32
+
 static struct {
     bool  used;
     float pos[3], min_dist, max_dist;
     uint32_t mode;
+    uint32_t curve_n;               /* SetRolloffCurve's points, 0 for none */
+    float curve[MAX_CURVE];
 } src3d[MAX_3D];
 
 static int trace_on(void)
@@ -97,7 +109,7 @@ static int trace_on(void)
 }
 
 #define TRACE(...) do { if (trace_on()) SDL_Log("dsound: " __VA_ARGS__); } while (0)
-/* Polls (GetStatus, GetCurrentPosition), millions a minute: LOONS_DSOUND_TRACE=2. */
+/* Polls and positions, thousands a second: LOONS_DSOUND_TRACE=2. */
 #define TRACE_POLL(...) do { if (trace_on() > 1) SDL_Log("dsound: " __VA_ARGS__); } while (0)
 
 static void note_once(const char *what)
@@ -115,11 +127,21 @@ static void note_once(const char *what)
     }
 }
 
+/* A buffer's voice. */
 static int voice_of(uint32_t obj)
 {
     if (!obj || MEM32(obj + OBJ_TAG) != TAG_BUFFER)
         return 0;
     return (int)MEM32(obj + OBJ_VOICE);
+}
+
+/* A buffer's or a stream's voice. */
+static int any_voice_of(uint32_t obj)
+{
+    int id = voice_of(obj);
+    if (!id && obj && MEM32(obj + STR_TAG) == TAG_STREAM)
+        id = (int)MEM32(obj + STR_VOICE);
+    return id;
 }
 
 static uint32_t guest_alloc(uint32_t bytes)
@@ -130,35 +152,78 @@ static uint32_t guest_alloc(uint32_t bytes)
     return va;
 }
 
-/* Mix bins from a 3936 mask: bit n is mix bin n (DSMIXBIN_FRONT_LEFT 0 ...
- * XTLK 6-9, I3DL2 10, FXSEND 11 on), each at 0 dB. As the library sets a
- * voice up (0x00283162): a DSBCAPS_CTRL3D voice always gets 0x7C0 (the
- * crosstalk bins and I3DL2), mask 0 the default for its channel count
- * from the table at 0x0028BF68 (mono 0x3F: all six speakers; stereo 0x3;
- * 3: 0x7; 4: 0x33; 5: 0x37; 6: 0x3F). */
-static int bins_from_mask(uint32_t mask, bool positional, int channels, loons_voice_bin *bins)
+/* A volume as the APU takes it: the library negates volume plus mix-bin
+ * volume into an unsigned attenuation, 64ths of a dB capped at 0xFFF
+ * (0x0024CE80), so anything above 0 dB wraps to the cap and is silent.
+ * Loons' fades (0x001AA180) send such values when a fade's length is 0
+ * (0x80000000 - 10000, from the division's infinity); as a gain they were
+ * infinite and silenced the whole mix. */
+static int32_t apu_volume(uint32_t v)
 {
-    static const uint32_t defaults[8] = { 0x0, 0x3F, 0x3, 0x7, 0x33, 0x37, 0x3F, 0x0 };
+    int32_t s = (int32_t)v;
+    return s > 0 || s < -10000 ? -10000 : s;
+}
+
+/* Mix bins from a DSMIXBINS: dwMixBinCount, then a pointer to that many
+ * {dwMixBin, lVolume} pairs. With none, the library's defaults (0x00247411):
+ * a 3D voice the crosstalk bins (6-9) and I3DL2 (10), list 0x00264EBC; else
+ * by channels / 2 from the table at 0x002526A4: mono and stereo the front
+ * pair, 4 channels the front and back pairs, 6 all six speakers. */
+static int bins_from_list(uint32_t mb, bool positional, int channels, loons_voice_bin *bins)
+{
+    static const uint8_t xtlk[5] = { 6, 8, 7, 9, 10 };
+    static const uint8_t order[6] = { 0, 1, 4, 5, 2, 3 };
     int n = 0;
 
-    if (positional)
-        mask = 0x7C0;
-    else if (!mask)
-        mask = defaults[channels & 7];
-    for (int bin = 0; bin < 32 && n < LOONS_MAX_VOICE_BINS; bin++)
-        if (mask & (1u << bin)) {
-            bins[n].bin = (uint32_t)bin;
-            bins[n].volume = 0;
-            n++;
+    if (mb && MEM32(mb)) {
+        uint32_t count = MEM32(mb) & 0xFF, pairs = MEM32(mb + 4);
+        for (uint32_t i = 0; i < count && n < LOONS_MAX_VOICE_BINS && pairs; i++, n++) {
+            bins[n].bin = MEM32(pairs + i * 8);
+            bins[n].volume = apu_volume(MEM32(pairs + i * 8 + 4));
         }
+        return n;
+    }
+    if (positional) {
+        for (n = 0; n < 5 && n < LOONS_MAX_VOICE_BINS; n++)
+            bins[n].bin = xtlk[n], bins[n].volume = 0;
+        return n;
+    }
+    n = channels >= 6 ? 6 : channels >= 4 ? 4 : 2;
+    for (int i = 0; i < n && i < LOONS_MAX_VOICE_BINS; i++)
+        bins[i].bin = order[i], bins[i].volume = 0;
     return n;
 }
+
+/* A WAVEFORMATEX: PCM or Xbox ADPCM (0x0069). Returns its channel count;
+ * the voice plays mono or stereo, others as `fallback`. */
+static int read_format(uint32_t wfx, loons_voice_desc *vd, int fallback, const char *what)
+{
+    uint16_t tag = MEM16(wfx), bits = MEM16(wfx + 14), ch = MEM16(wfx + 2);
+
+    vd->channels = ch == 1 ? 1 : ch == 2 ? 2 : fallback;
+    vd->sample_rate = MEM32(wfx + 4);
+    if (tag == 0x0069) {
+        vd->format = LOONS_FMT_XADPCM;
+        vd->samples_per_block = MEM16(wfx + 16) >= 2 ? MEM16(wfx + 18) : 64;
+    } else {
+        vd->format = bits == 8 ? LOONS_FMT_PCM8 : LOONS_FMT_PCM16;
+        if (tag != 1)
+            SDL_Log("dsound: %s format 0x%04x, treating as PCM", what, tag);
+    }
+    return ch;
+}
+
+static const char *format_name(const loons_voice_desc *vd)
+{
+    return vd->format == LOONS_FMT_XADPCM ? "adpcm" : vd->format == LOONS_FMT_PCM8 ? "pcm8" : "pcm16";
+}
+
+static void place_3d(int id, bool positional);
 
 /* ── IDirectSound ─────────────────────────────────────────────────────── */
 
 /* DirectSoundCreate(pguid, ppDS, pUnkOuter) */
-#if LOONS_PARKED /* Loons: re-find in Loons (XDK 4531); Mad Dash address */
-void sub_00284671(void)
+void sub_00249E80(void)
 {
     uint32_t pp = ARG(1);
 
@@ -175,55 +240,54 @@ void sub_00284671(void)
     TRACE("DirectSoundCreate -> 0x%08x", the_dsound);
     RETURN(12, DS_OK);
 }
-#endif
 
 /* IDirectSound_Release(pDS). The device lives for the whole run. */
-#if LOONS_PARKED /* Loons: re-find in Loons (XDK 4531); Mad Dash address */
-void sub_00282F63(void)
+void sub_0024708D(void)
 {
     uint32_t ds = ARG(0), refs = 0;
     if (ds && MEM32(ds + OBJ_REFS))
         refs = (MEM32(ds + OBJ_REFS) -= 1);
     RETURN(4, refs);
 }
-#endif
 
-/* IDirectSound_CreateSoundBuffer(pDS, pdsbd, ppBuffer, pUnkOuter) */
-#if LOONS_PARKED /* Loons: re-find in Loons (XDK 4531); Mad Dash address */
-void sub_0028451D(void)
+/* IDirectSound_GetCaps(pDS, LPDSCAPS) */
+void sub_00247FE0(void)
+{
+    uint32_t caps = ARG(1);
+    if (caps) {
+        MEM32(caps + 0) = 192;      /* dwFree2DBuffers */
+        MEM32(caps + 4) = 64;       /* dwFree3DBuffers */
+        MEM32(caps + 8) = 2047;     /* dwFreeBufferSGEs */
+        MEM32(caps + 12) = 0;       /* dwMemoryAllocated */
+    }
+    RETURN(8, DS_OK);
+}
+
+/* IDirectSound_CreateSoundBuffer(pDS, pdsbd, ppBuffer, pUnkOuter).
+ * DSBUFFERDESC: dwSize, dwFlags, dwBufferBytes, lpwfxFormat, lpMixBins,
+ * dwInputMixBin. */
+void sub_00249CC6(void)
 {
     uint32_t desc = ARG(1), pp = ARG(2);
     uint32_t flags, bytes, wfx, mixbins, obj, data = 0;
     loons_voice_desc vd;
-    int id;
+    int id, ch = 1;
 
     if (!desc || !pp)
         RETURN(16, DSERR_INVALIDCALL);
     flags = MEM32(desc + 4);
     bytes = MEM32(desc + 8);
     wfx = MEM32(desc + 12);
-    mixbins = MEM32(desc + 16);         /* dwMixBinMask (3936) */
+    mixbins = MEM32(desc + 16);
 
     memset(&vd, 0, sizeof vd);
     vd.format = LOONS_FMT_PCM16;
     vd.channels = 1;
     vd.sample_rate = 48000;
     vd.positional = (flags & 0x10) != 0;    /* DSBCAPS_CTRL3D */
-    if (wfx) {
-        uint16_t tag = MEM16(wfx), bits = MEM16(wfx + 14);
-        vd.channels = MEM16(wfx + 2) == 2 ? 2 : 1;
-        vd.sample_rate = MEM32(wfx + 4);
-        if (tag == 0x0069) {
-            vd.format = LOONS_FMT_XADPCM;
-            vd.samples_per_block = MEM16(wfx + 16) >= 2 ? MEM16(wfx + 18) : 64;
-        } else {
-            vd.format = bits == 8 ? LOONS_FMT_PCM8 : LOONS_FMT_PCM16;
-            if (tag != 1)
-                SDL_Log("dsound: unknown wave format 0x%04x, treating as PCM", tag);
-        }
-    }
-
-    vd.bin_count = bins_from_mask(mixbins, vd.positional, wfx ? MEM16(wfx + 2) : 1, vd.bins);
+    if (wfx)
+        ch = read_format(wfx, &vd, 1, "buffer");
+    vd.bin_count = bins_from_list(mixbins, vd.positional, ch, vd.bins);
 
     if (bytes) {
         data = guest_alloc(bytes);
@@ -238,51 +302,56 @@ void sub_0028451D(void)
     if (!obj) {
         if (id)
             loons_voice_destroy(id);
+        if (data)
+            xbox_HeapFree(data);
         RETURN(16, DSERR_OUTOFMEMORY);
     }
     MEM32(obj + OBJ_TAG) = TAG_BUFFER;
-    if (id < MAX_3D) {
-        memset(&src3d[id], 0, sizeof src3d[id]);
-        src3d[id].used = vd.positional;
-    }
     MEM32(obj + OBJ_VOICE) = (uint32_t)id;
     MEM32(obj + OBJ_REFS) = 1;
     MEM32(obj + OBJ_DATA) = data;
     MEM32(obj + OBJ_BYTES) = bytes;
     MEM32(obj + OBJ_OWN) = data;
     MEM32(pp) = obj;
+    place_3d(id, vd.positional);
 
-    TRACE("CreateSoundBuffer voice %d, flags 0x%x, %u bytes, %s %u ch %u Hz, %d bins -> 0x%08x",
-          id, flags, bytes, vd.format == LOONS_FMT_XADPCM ? "adpcm" : vd.format == LOONS_FMT_PCM8 ? "pcm8" : "pcm16",
-          vd.channels, vd.sample_rate, vd.bin_count, obj);
+    TRACE("CreateSoundBuffer flags 0x%x, %u bytes, %s %u ch %u Hz, %d bins -> 0x%08x (voice %d)",
+          flags, bytes, format_name(&vd), vd.channels, vd.sample_rate, vd.bin_count, obj, id);
     for (int i = 0; i < vd.bin_count; i++)
         TRACE("  0x%08x bin %u volume %d", obj, vd.bins[i].bin, vd.bins[i].volume);
     RETURN(16, DS_OK);
 }
-#endif
 
-/* DirectSoundUseLightHRTF() (called once during sound init): selects the
- * light HRTF tables, which apply_3d reads itself (hrtf_filters). Nothing
- * to set up; takes no arguments. */
-#if LOONS_PARKED /* Loons: re-find in Loons (XDK 4531); Mad Dash address */
-void sub_00282F94(void)
+/* DirectSoundUseFullHRTF() (called once during sound init): selects the
+ * full HRTF tables, which apply_3d reads itself (hrtf_filters). Nothing to
+ * set up; takes no arguments. */
+void sub_002470BE(void)
 {
     g_esp += 4;
 }
-#endif
 
 /* DirectSoundDoWork(): the mixer runs on its own thread. */
-#if LOONS_PARKED /* Loons: re-find in Loons (XDK 4531); Mad Dash address */
-void sub_00283A21(void)
+void sub_00248214(void)
 {
     g_esp += 4;
 }
-#endif
 
-/* IDirectSound_CommitDeferredSettings(pDS) */
-#if LOONS_PARKED /* Loons: re-find in Loons (XDK 4531); Mad Dash address */
-void sub_00283872(void) { RETURN(4, DS_OK); }
-#endif
+/* IDirectSound_CommitDeferredSettings(pDS): deferred settings apply at once. */
+void sub_00248074(void) { RETURN(4, DS_OK); }
+
+/* IDirectSound_SetMixBinHeadroom(pDS, dwMixBinMask, dwHeadroom) */
+void sub_0024808C(void) { RETURN(8, DS_OK); }
+
+/* IDirectSound_EnableHeadphones(pDS, fEnabled): our output setting decides
+ * (Sound > Output). */
+void sub_00248E88(void)
+{
+    TRACE("EnableHeadphones %u", ARG(1));
+    RETURN(8, DS_OK);
+}
+
+/* IDirectSound_SynchPlayback(pDS): voices start when they are played. */
+void sub_00248EA4(void) { RETURN(4, DS_OK); }
 
 /* ── DSP effects image ─────────────────────────────────────────────────
  * The title loads a DSP program (reverb and the like) and then reads and
@@ -294,8 +363,7 @@ void sub_00283872(void) { RETURN(4, DS_OK); }
 static uint32_t fx_desc;
 
 /* IDirectSound_DownloadEffectsImage(pDS, pvImage, dwSize, pImageLoc, ppDesc) */
-#if LOONS_PARKED /* Loons: re-find in Loons (XDK 4531); Mad Dash address */
-void sub_0028382B(void)
+void sub_00247FFC(void)
 {
     uint32_t pp = ARG(4);
 
@@ -317,25 +385,48 @@ void sub_0028382B(void)
         MEM32(pp) = fx_desc;
     RETURN(20, DS_OK);
 }
-#endif
+
+static uint32_t fx_state(uint32_t index, uint32_t offset, uint32_t size)
+{
+    uint32_t map;
+    if (!fx_desc || index >= FX_COUNT || offset > FX_STATE_BYTES || size > FX_STATE_BYTES - offset)
+        return 0;
+    map = fx_desc + 8 + index * 32;
+    return MEM32(map + 8) + offset;
+}
+
+/* IDirectSound_GetEffectData(pDS, index, offset, pvData, size) */
+void sub_00248023(void)
+{
+    uint32_t src = fx_state(ARG(1), ARG(2), ARG(4)), dst = ARG(3), n = ARG(4);
+    if (!src || !dst)
+        RETURN(20, DSERR_INVALIDCALL);
+    for (uint32_t i = 0; i < n; i++)
+        MEM8(dst + i) = MEM8(src + i);
+    RETURN(20, DS_OK);
+}
+
+/* IDirectSound_SetEffectData(pDS, index, offset, pvData, size, dwApply) */
+void sub_0024804A(void)
+{
+    uint32_t dst = fx_state(ARG(1), ARG(2), ARG(4)), src = ARG(3), n = ARG(4);
+    TRACE("SetEffectData effect %u offset %u, %u bytes", ARG(1), ARG(2), n);
+    if (!dst || !src)
+        RETURN(24, DSERR_INVALIDCALL);
+    for (uint32_t i = 0; i < n; i++)
+        MEM8(dst + i) = MEM8(src + i);
+    RETURN(24, DS_OK);
+}
 
 /* ── 3D sound ─────────────────────────────────────────────────────────
- * DSBCAPS_CTRL3D buffers are placed relative to the listener: DirectSound's
+ * 3D buffers and streams are placed relative to the listener: DirectSound's
  * distance model (full volume up to the minimum distance, then
  * min / (min + rolloff * (d - min)), held from the maximum distance on),
  * then the APU's per-voice HRTF filter from the game's own tables (below;
- * stereo 3D buffers are panned), on 5.1 shared between the front and back
+ * stereo 3D voices are panned), on 5.1 shared between the front and back
  * speaker pairs as DirectSound does. With 3D sound off: an equal-power pan,
- * on Headphones a model head, on 5.1 a pan around the four corners. No cones or Doppler
- * (the game calls neither). Deferred settings apply at once. */
-
-static float fget(uint32_t va)
-{
-    uint32_t v = MEM32(va);
-    float f;
-    memcpy(&f, &v, 4);
-    return f;
-}
+ * on Headphones a model head, on 5.1 a pan around the four corners. No
+ * cones or Doppler. Deferred settings apply at once. */
 
 static float fval(uint32_t v)
 {
@@ -348,15 +439,20 @@ static float fval(uint32_t v)
  * own HRTF filters, as the APU placed them; Off pans them (equal power, on
  * Headphones the model head, on 5.1 around the corners). The APU's scale
  * for the taps is not known: / 512 sounded closest to the console by ear in
- * Orta Recomp; LOONS_HRTF=n divides by n instead, LOONS_HRTF=0 is the same as
- * Off. Mad Dash selects the light HRTF (DirectSoundUseLightHRTF), looked up
- * by CSensaura3d_GetLiteHRTFFilterPair (0x00287BF5): azimuth only, |az| +
- * 1.5 truncated to a multiple of 3 degrees (0..180, else 0), on 5.1 a sound
- * behind folded onto the front, then the pair (180 - a) / 3 of 64 bytes at
- * 0x0028C118. An entry is 31 sign-magnitude taps (the newest sample first)
+ * Orta Recomp; LOONS_HRTF=n divides by n instead, LOONS_HRTF=0 is the same
+ * as Off. DirectSound's full-HRTF lookup (0x0024B38B, chosen by
+ * DirectSoundUseFullHRTF through 0x00246FE7), the same as Orta's 4928:
+ * elevation rounded to 6 degrees, azimuth folded to 0-180 and rounded to 3
+ * degrees (6 above 30 degrees of elevation, 12 above 60, 0 at the poles),
+ * on 5.1 a sound behind folded onto the front, then a uint16 index of
+ * 61 x 31 at 0x00263EF0 to a pair of 32-byte entries at 0x00252930 +
+ * index * 32. An entry is 31 sign-magnitude taps (the newest sample first)
  * and, in the pair's first entry, the delay in 48 kHz samples. The first
- * entry is the ear away from the sound, the second the ear facing it
- * (sent by the azimuth's sign). */
+ * entry is the ear away from the sound (the delay, the head's shadow), the
+ * second the ear facing it (sent by the azimuth's sign). */
+#define HRTF_INDEX   0x00263EF0u
+#define HRTF_PAIRS   0x00252930u
+
 static float hrtf_scale(void)
 {
     static float scale = -1.0f;
@@ -369,19 +465,28 @@ static float hrtf_scale(void)
     return scale;
 }
 
-#define LITE_HRTF_PAIRS 0x0028C118u
-
-/* az: degrees, positive to the right. */
-static void hrtf_filters(float az, float scale, bool surround, float h[2][LOONS_HRTF_TAPS], float delay[2])
+static int round_to(float v, int step)
 {
-    int a = (int)(fabsf(az) + 1.5f) / 3 * 3;
-    uint32_t pair;
+    return (int)floorf(v / (float)step + 0.5f) * step;
+}
 
-    if (a < 0 || a > 180)
-        a = 0;
+/* az: degrees, positive to the right; el: degrees, positive up. */
+static void hrtf_filters(float az, float el, float scale, bool surround, float h[2][LOONS_HRTF_TAPS], float delay[2])
+{
+    int e = round_to(el, 6), a = 0, row, col;
+    uint32_t pair;
+    float aa = fabsf(az);
+
+    if (e > 90) e = 90;
+    if (e < -90) e = -90;
+    if (e != 90 && e != -90)
+        a = round_to(aa, e > 60 || e < -60 ? 12 : e > 30 || e < -30 ? 6 : 3);
+    if (a > 180) a = 180;
     if (surround && a > 90)
         a = 180 - a;
-    pair = LITE_HRTF_PAIRS + (uint32_t)((180 - a) / 3) * 64u;
+    row = a / 3;
+    col = (e + 90) / 6;
+    pair = HRTF_PAIRS + (uint32_t)MEM16(HRTF_INDEX + 2u * (uint32_t)(row * 31 + col)) * 32u;
     for (int k = 0; k < 2; k++) {
         /* k 0: the far ear (the first entry), 1: the near ear */
         int ear = (az >= 0.0f) == (k == 0) ? 0 : 1;
@@ -395,13 +500,12 @@ static void hrtf_filters(float az, float scale, bool surround, float h[2][LOONS_
 }
 
 /* On 5.1, DirectSound shares a 3D voice's power between the front and
- * back speaker pairs (as Orta's 4928 does; not yet checked in 3936's code;
- * the APU's HRTF filter does left and right): the back share is (1 - |el| / 90) (|az| / 90 - 1) + 0.5, held to
- * 0..1 -- all front within 45 degrees of ahead, all back within 45 of
- * behind, even overhead. A voice nearer than half a unit (its distance
- * times the listener's distance factor and a per-buffer scale, taken as 1:
- * Orta's were 1 and the scale is internal) is drawn towards even, by half
- * its distance. Each share becomes a volume, 1000 log10 (share). */
+ * back speaker pairs (as Orta's 4928 does; the APU's HRTF filter does left
+ * and right): the back share is (1 - |el| / 90) (|az| / 90 - 1) + 0.5,
+ * held to 0..1 -- all front within 45 degrees of ahead, all back within 45
+ * of behind, even overhead. A voice nearer than half a unit is drawn
+ * towards even, by half its distance. Each share becomes a volume,
+ * 1000 log10 (share). */
 static float back_share(float az, float el, float d)
 {
     float v = (1.0f - fabsf(el) / 90.0f) * (fabsf(az) / 90.0f - 1.0f) + 0.5f;
@@ -409,6 +513,36 @@ static float back_share(float az, float el, float d)
     if (d < 0.5f)
         v = 0.5f + (v - 0.5f) * d * 0.5f;
     return v;
+}
+
+/* The distance's gain, as DirectSound's 0x0024AF97: full up to the
+ * minimum distance, the distance then held at the maximum. With a rolloff
+ * curve (SetRolloffCurve), its n points are linear gains at the ends of n
+ * equal steps from the minimum distance to the maximum, from 1 at the
+ * minimum, interpolated between (Loons' 3D sounds: one point, 0, so a
+ * straight fall to silence at the maximum). Without, min / (min + rolloff
+ * (d - min)). The library makes the gain a volume, 2000 log10 (gain). */
+static float distance_gain(int id, float d)
+{
+    float mn = src3d[id].min_dist > 0 ? src3d[id].min_dist : 1.0f;
+    float mx = src3d[id].max_dist > mn ? src3d[id].max_dist : 1e9f;
+    uint32_t n = src3d[id].curve_n;
+
+    if (d <= mn)
+        return 1.0f;
+    if (d > mx)
+        d = mx;
+    if (n) {
+        float step = (mx - mn) / (float)n, at = (d - mn) / step, prev, next, g;
+        uint32_t i = (uint32_t)at;
+        if (i >= n)
+            i = n - 1;
+        prev = i ? src3d[id].curve[i - 1] : 1.0f;
+        next = src3d[id].curve[i];
+        g = prev + (at - (float)i) * (next - prev);
+        return g < 0.0f ? 0.0f : g > 1.0f ? 1.0f : g;
+    }
+    return mn / (mn + listener.rolloff * (d - mn));
 }
 
 static void apply_3d(int id)
@@ -426,12 +560,7 @@ static void apply_3d(int id)
     for (int k = 0; k < 3; k++)
         rel[k] = src3d[id].pos[k] - (src3d[id].mode == DS3DMODE_HEADRELATIVE ? 0.0f : listener.pos[k]);
     d = sqrtf(rel[0] * rel[0] + rel[1] * rel[1] + rel[2] * rel[2]);
-    {
-        float mn = src3d[id].min_dist > 0 ? src3d[id].min_dist : 1.0f;
-        float mx = src3d[id].max_dist > mn ? src3d[id].max_dist : 1e9f;
-        float dc = d < mn ? mn : d > mx ? mx : d;
-        g = mn / (mn + listener.rolloff * (dc - mn));
-    }
+    g = distance_gain(id, d);
     loons_voice_set_3d_distance(id, g);
     /* Right = top x front (D3D is left-handed); head-relative uses the
      * listener's own axes, which are the identity there. */
@@ -465,7 +594,7 @@ static void apply_3d(int id)
             bool surround = loons_settings_get()->audio_out == LOONS_AUDIO_SURROUND;
             if (surround)
                 back = back_share(az, el, d);
-            hrtf_filters(az, hrtf_scale(), surround, h, delay);
+            hrtf_filters(az, el, hrtf_scale(), surround, h, delay);
             loons_voice_set_3d_hrtf(id, g, h, delay, sqrtf(1.0f - back), sqrtf(back));
         }
         return;
@@ -498,34 +627,51 @@ static void apply_3d_all(void)
             apply_3d(id);
 }
 
-/* IDirectSound_SetAllParameters(pDS, pds3dl, dwApply). DS3DLISTENER:
- * dwSize, vPosition, vVelocity, vOrientFront, vOrientTop,
- * flDistanceFactor, flRolloffFactor, flDopplerFactor. */
-#if LOONS_PARKED /* Loons: re-find in Loons (XDK 4531); Mad Dash address */
-void sub_00283852(void)
+/* A new voice, 3D or not; a 3D one at DirectSound's default parameters,
+ * at the listener until the game places it. */
+static void place_3d(int id, bool positional)
 {
-    uint32_t l = ARG(1);
-    if (l) {
-        for (int k = 0; k < 3; k++) {
-            listener.pos[k] = fget(l + 4 + 4 * k);
-            listener.front[k] = fget(l + 28 + 4 * k);
-            listener.top[k] = fget(l + 40 + 4 * k);
-        }
-        listener.rolloff = fget(l + 56);
-        TRACE("listener pos %g %g %g front %g %g %g rolloff %g", listener.pos[0], listener.pos[1],
-              listener.pos[2], listener.front[0], listener.front[1], listener.front[2], listener.rolloff);
-        apply_3d_all();
-    }
-    RETURN(12, DS_OK);
+    if (id <= 0 || id >= MAX_3D)
+        return;
+    memset(&src3d[id], 0, sizeof src3d[id]);
+    src3d[id].used = positional;
+    apply_3d(id);
 }
-#endif
+
+/* IDirectSound_SetDistanceFactor(pDS, f, apply) and _SetDopplerFactor:
+ * Doppler only (the library keeps them at +0x68 and +0x70 of its listener). */
+void sub_00249870(void) { RETURN(12, DS_OK); }
+void sub_00249894(void) { RETURN(12, DS_OK); }
+
+/* IDirectSound_SetOrientation(pDS, xFront, yFront, zFront, xTop, yTop, zTop, apply) */
+void sub_002498B8(void)
+{
+    for (int k = 0; k < 3; k++) {
+        listener.front[k] = fval(ARG(1 + k));
+        listener.top[k] = fval(ARG(4 + k));
+    }
+    apply_3d_all();
+    RETURN(32, DS_OK);
+}
+
+/* IDirectSound_SetPosition(pDS, x, y, z, apply) */
+void sub_00249902(void)
+{
+    for (int k = 0; k < 3; k++)
+        listener.pos[k] = fval(ARG(1 + k));
+    TRACE_POLL("listener SetPosition %g %g %g", listener.pos[0], listener.pos[1], listener.pos[2]);
+    apply_3d_all();
+    RETURN(20, DS_OK);
+}
+
+/* IDirectSound_SetVelocity(pDS, x, y, z, apply): Doppler only */
+void sub_00249937(void) { RETURN(20, DS_OK); }
 
 /* IDirectSound_SetI3DL2Listener(pDS, pds3dl, dwApply). DSI3DL2LISTENER:
  * lRoom, lRoomHF, flRoomRolloffFactor, flDecayTime, flDecayHFRatio,
  * lReflections, flReflectionsDelay, lReverb, flReverbDelay, flDiffusion,
  * flDensity, flHFReference. */
-#if LOONS_PARKED /* Loons: re-find in Loons (XDK 4531); Mad Dash address */
-void sub_0028388A(void)
+void sub_0024996C(void)
 {
     uint32_t p = ARG(1);
 
@@ -538,24 +684,21 @@ void sub_0028388A(void)
             .reverb_delay = fval(MEM32(p + 32)), .diffusion = fval(MEM32(p + 36)),
             .density = fval(MEM32(p + 40)), .hf_reference = fval(MEM32(p + 44)),
         };
-        static loons_i3dl2 last;
-        if (memcmp(&env, &last, sizeof env) != 0)   /* rare: once per environment */
-            SDL_Log("dsound: reverb room %d hf %d decay %.2f s hf ratio %.2f reflections %d "
-                    "delay %.3f reverb %d delay %.3f diffusion %.0f density %.0f",
-                    env.room, env.room_hf, env.decay_time, env.decay_hf_ratio, env.reflections,
-                    env.reflections_delay, env.reverb, env.reverb_delay, env.diffusion, env.density);
-        last = env;
         loons_mixer_set_i3dl2(&env);
+        TRACE("SetI3DL2Listener room %d hf %d rolloff %.2f decay %.2f s hf ratio %.2f "
+              "reflections %d delay %.3f reverb %d delay %.3f diffusion %.0f density %.0f "
+              "hf ref %.0f", (int32_t)MEM32(p), (int32_t)MEM32(p + 4), fval(MEM32(p + 8)),
+              fval(MEM32(p + 12)), fval(MEM32(p + 16)), (int32_t)MEM32(p + 20),
+              fval(MEM32(p + 24)), (int32_t)MEM32(p + 28), fval(MEM32(p + 32)),
+              fval(MEM32(p + 36)), fval(MEM32(p + 40)), fval(MEM32(p + 44)));
     }
     RETURN(12, DS_OK);
 }
-#endif
 
 /* ── IDirectSoundBuffer ───────────────────────────────────────────────── */
 
 /* IDirectSoundBuffer_Release(pBuf) */
-#if LOONS_PARKED /* Loons: re-find in Loons (XDK 4531); Mad Dash address */
-void sub_00282F7E(void)
+void sub_002470A8(void)
 {
     uint32_t b = ARG(0), refs = 0;
     int id = voice_of(b);
@@ -575,15 +718,13 @@ void sub_00282F7E(void)
     TRACE("Release 0x%08x (voice %d) -> %u", b, id, refs);
     RETURN(4, refs);
 }
-#endif
 
 /* IDirectSoundBuffer_SetBufferData(pBuf, pvData, dwBytes): play the game's
  * own memory, which Lock then hands out. Bink creates its buffer with no
- * bytes, gives it its own memory here and Locks it to fill: Lock refused a
- * buffer that had memory only in the mixer, and the logo movies stalled
- * before their first frame. */
-#if LOONS_PARKED /* Loons: re-find in Loons (XDK 4531); Mad Dash address */
-void sub_0028404A(void)
+ * bytes, gives it its own memory here and Locks it to fill (in Mad Dash,
+ * Lock refused a buffer that had memory only in the mixer, and the logo
+ * movies stalled before their first frame). */
+void sub_0024998C(void)
 {
     int id = voice_of(ARG(0));
     if (!id)
@@ -594,21 +735,17 @@ void sub_0028404A(void)
     TRACE("SetBufferData 0x%08x: 0x%08x, %u bytes", ARG(0), ARG(1), ARG(2));
     RETURN(12, DS_OK);
 }
-#endif
 
 /* IDirectSoundBuffer_Lock(pBuf, offset, bytes, ppv1, pdw1, ppv2, pdw2, flags) */
-#if LOONS_PARKED /* Loons: re-find in Loons (XDK 4531); Mad Dash address */
-void sub_0028398F(void)
+void sub_002481D0(void)
 {
     uint32_t b = ARG(0), off = ARG(1), n = ARG(2), flags = ARG(7);
     int id = voice_of(b);
     uint32_t data = id ? MEM32(b + OBJ_DATA) : 0, size = id ? MEM32(b + OBJ_BYTES) : 0;
     uint32_t n1, n2;
 
-    if (!id || !data || !size) {
-        TRACE("Lock 0x%08x refused: voice %d, data 0x%08x, %u bytes", b, id, data, size);
+    if (!id || !data || !size)
         RETURN(32, DSERR_INVALIDCALL);
-    }
     if (flags & 2)              /* DSBLOCK_ENTIREBUFFER */
         off = 0, n = size;
     else if (flags & 1)         /* DSBLOCK_FROMWRITECURSOR */
@@ -618,27 +755,20 @@ void sub_0028398F(void)
         n = size;
     n1 = size - off < n ? size - off : n;
     n2 = n - n1;
-    TRACE("Lock 0x%08x offset %u, %u bytes, flags 0x%x", b, off, n, flags);
+    TRACE_POLL("Lock 0x%08x offset %u, %u bytes, flags 0x%x", b, off, n, flags);
     if (ARG(3)) MEM32(ARG(3)) = data + off;
     if (ARG(4)) MEM32(ARG(4)) = n1;
     if (ARG(5)) MEM32(ARG(5)) = n2 ? data : 0;
     if (ARG(6)) MEM32(ARG(6)) = n2;
     RETURN(32, DS_OK);
 }
-#endif
 
 /* IDirectSoundBuffer_Unlock(pBuf, pv1, dw1, pv2, dw2): the voice reads the
- * memory. */
-#if LOONS_PARKED /* Loons: re-find in Loons (XDK 4531); Mad Dash address */
-void sub_00282F79(void)
-{
-    RETURN(20, DS_OK);
-}
-#endif
+ * memory itself. */
+void sub_002470A3(void) { RETURN(20, DS_OK); }
 
 /* IDirectSoundBuffer_Play(pBuf, reserved1, reserved2, flags) */
-#if LOONS_PARKED /* Loons: re-find in Loons (XDK 4531); Mad Dash address */
-void sub_0028400E(void)
+void sub_0024811C(void)
 {
     int id = voice_of(ARG(0));
     if (!id)
@@ -649,11 +779,9 @@ void sub_0028400E(void)
     TRACE("Play 0x%08x flags 0x%x", ARG(0), ARG(3));
     RETURN(16, DS_OK);
 }
-#endif
 
 /* IDirectSoundBuffer_Stop(pBuf) */
-#if LOONS_PARKED /* Loons: re-find in Loons (XDK 4531); Mad Dash address */
-void sub_00284032(void)
+void sub_00248140(void)
 {
     int id = voice_of(ARG(0));
     if (id)
@@ -661,11 +789,9 @@ void sub_00284032(void)
     TRACE("Stop 0x%08x", ARG(0));
     RETURN(4, DS_OK);
 }
-#endif
 
 /* IDirectSoundBuffer_GetStatus(pBuf, pdwStatus) */
-#if LOONS_PARKED /* Loons: re-find in Loons (XDK 4531); Mad Dash address */
-void sub_00283937(void)
+void sub_00248178(void)
 {
     int id = voice_of(ARG(0));
     bool looping = false, playing = id && loons_voice_playing(id, &looping);
@@ -674,11 +800,9 @@ void sub_00283937(void)
     TRACE_POLL("GetStatus 0x%08x -> %s", ARG(0), playing ? "playing" : "stopped");
     RETURN(8, id ? DS_OK : DSERR_INVALIDCALL);
 }
-#endif
 
 /* IDirectSoundBuffer_GetCurrentPosition(pBuf, pdwPlay, pdwWrite) */
-#if LOONS_PARKED /* Loons: re-find in Loons (XDK 4531); Mad Dash address */
-void sub_00283953(void)
+void sub_00248194(void)
 {
     int id = voice_of(ARG(0));
     uint32_t pos = id ? loons_voice_position(id) : 0;
@@ -687,22 +811,18 @@ void sub_00283953(void)
     if (ARG(2)) MEM32(ARG(2)) = pos;
     RETURN(12, id ? DS_OK : DSERR_INVALIDCALL);
 }
-#endif
 
 /* IDirectSoundBuffer_SetCurrentPosition(pBuf, dwOffset) */
-#if LOONS_PARKED /* Loons: re-find in Loons (XDK 4531); Mad Dash address */
-void sub_00283973(void)
+void sub_002481B4(void)
 {
     int id = voice_of(ARG(0));
     if (id)
         loons_voice_set_position(id, ARG(1));
     RETURN(8, DS_OK);
 }
-#endif
 
 /* IDirectSoundBuffer_SetLoopRegion(pBuf, dwStart, dwLength) */
-#if LOONS_PARKED /* Loons: re-find in Loons (XDK 4531); Mad Dash address */
-void sub_00283917(void)
+void sub_00248158(void)
 {
     int id = voice_of(ARG(0));
     if (id)
@@ -710,23 +830,19 @@ void sub_00283917(void)
     TRACE("SetLoopRegion 0x%08x %u, %u bytes", ARG(0), ARG(1), ARG(2));
     RETURN(12, DS_OK);
 }
-#endif
 
 /* IDirectSoundBuffer_SetVolume(pBuf, lVolume) */
-#if LOONS_PARKED /* Loons: re-find in Loons (XDK 4531); Mad Dash address */
-void sub_002838AA(void)
+void sub_002480AC(void)
 {
     int id = voice_of(ARG(0));
     if (id)
-        loons_voice_set_volume(id, (int32_t)ARG(1));
+        loons_voice_set_volume(id, apu_volume(ARG(1)));
     TRACE("SetVolume 0x%08x %d", ARG(0), (int32_t)ARG(1));
     RETURN(8, DS_OK);
 }
-#endif
 
 /* IDirectSoundBuffer_SetHeadroom(pBuf, dwHeadroom) */
-#if LOONS_PARKED /* Loons: re-find in Loons (XDK 4531); Mad Dash address */
-void sub_002838C6(void)
+void sub_002480C8(void)
 {
     int id = voice_of(ARG(0));
     if (id)
@@ -734,11 +850,9 @@ void sub_002838C6(void)
     TRACE("SetHeadroom 0x%08x %u", ARG(0), ARG(1));
     RETURN(8, DS_OK);
 }
-#endif
 
 /* IDirectSoundBuffer_SetFrequency(pBuf, dwFrequency) */
-#if LOONS_PARKED /* Loons: re-find in Loons (XDK 4531); Mad Dash address */
-void sub_00283FD6(void)
+void sub_00248EBC(void)
 {
     int id = voice_of(ARG(0));
     TRACE("SetFrequency 0x%08x %u Hz", ARG(0), ARG(1));
@@ -746,94 +860,152 @@ void sub_00283FD6(void)
         loons_voice_set_frequency(id, ARG(1));
     RETURN(8, DS_OK);
 }
-#endif
 
-/* IDirectSoundBuffer_SetMixBins(pBuf, dwMixBinMask): 3936 takes a mask
- * (CDirectSoundVoice_SetMixBins 0x00283C2F), then resets the bins' volumes
- * to 0 dB; a 3D voice keeps its 3D bins. */
-#if LOONS_PARKED /* Loons: re-find in Loons (XDK 4531); Mad Dash address */
-void sub_00283FF2(void)
+/* SetMixBins and SetMixBinVolumes: a DSMIXBINS list. Our voices hold only
+ * the bins they route to, so SetMixBinVolumes sets the same list (Bink
+ * passes the whole set). */
+static void set_bins(int id, uint32_t obj, uint32_t mb)
 {
-    int id = voice_of(ARG(0));
     loons_voice_bin bins[LOONS_MAX_VOICE_BINS];
     int n;
 
-    if (id) {
-        bool positional = id < MAX_3D && src3d[id].used;
-        n = bins_from_mask(ARG(1), positional, 2, bins);
-        if (ARG(1) || positional)
-            loons_voice_set_bins(id, bins, n);
-        TRACE("SetMixBins 0x%08x mask 0x%x, %d bins", ARG(0), ARG(1), n);
-    }
+    if (!id || !mb)
+        return;
+    n = bins_from_list(mb, false, 2, bins);
+    loons_voice_set_bins(id, bins, n);
+    for (int i = 0; i < n; i++)
+        TRACE("  0x%08x bin %u volume %d", obj, bins[i].bin, bins[i].volume);
+}
+
+/* IDirectSoundBuffer_SetMixBins(pBuf, pMixBins) */
+void sub_002480E4(void)
+{
+    set_bins(voice_of(ARG(0)), ARG(0), ARG(1));
     RETURN(8, DS_OK);
 }
-#endif
 
-/* Per-buffer 3D state (see "3D sound" above). */
-static int src_of(uint32_t buf)
+/* IDirectSoundBuffer_SetMixBinVolumes(pBuf, pMixBins) */
+void sub_00248100(void)
 {
-    int id = voice_of(buf);
+    set_bins(voice_of(ARG(0)), ARG(0), ARG(1));
+    RETURN(8, DS_OK);
+}
+
+/* ── 3D buffers and streams ─────────────────────────────────────────────
+ * The IDirectSoundBuffer_ and IDirectSoundStream_ 3D setters take the same
+ * arguments and pop the same bytes; each pair shares its code. */
+
+/* A buffer's or a stream's voice, if it is 3D. */
+static int src_of(uint32_t obj)
+{
+    int id = any_voice_of(obj);
     return id > 0 && id < MAX_3D && src3d[id].used ? id : 0;
 }
 
-/* IDirectSoundBuffer_SetPosition(pBuf, x, y, z, apply) */
-#if LOONS_PARKED /* Loons: re-find in Loons (XDK 4531); Mad Dash address */
-void sub_002838E2(void)
+/* SetMaxDistance(p, f, apply) */
+static void set_max_distance(void)
+{
+    int id = src_of(ARG(0));
+    TRACE("3D 0x%08x SetMaxDistance %g", ARG(0), fval(ARG(1)));
+    if (id) { src3d[id].max_dist = fval(ARG(1)); apply_3d(id); }
+    RETURN(12, DS_OK);
+}
+
+/* SetMinDistance(p, f, apply) */
+static void set_min_distance(void)
+{
+    int id = src_of(ARG(0));
+    TRACE("3D 0x%08x SetMinDistance %g", ARG(0), fval(ARG(1)));
+    if (id) { src3d[id].min_dist = fval(ARG(1)); apply_3d(id); }
+    RETURN(12, DS_OK);
+}
+
+/* SetPosition(p, x, y, z, apply) */
+static void set_position(void)
 {
     int id = src_of(ARG(0));
     if (id) {
         for (int k = 0; k < 3; k++)
             src3d[id].pos[k] = fval(ARG(1 + k));
-        TRACE("3D 0x%08x SetPosition %g %g %g apply %u", ARG(0), src3d[id].pos[0], src3d[id].pos[1],
-              src3d[id].pos[2], ARG(4));
+        TRACE_POLL("3D 0x%08x SetPosition %g %g %g apply %u", ARG(0), src3d[id].pos[0], src3d[id].pos[1],
+                   src3d[id].pos[2], ARG(4));
         apply_3d(id);
     }
     RETURN(20, DS_OK);
 }
-#endif
-/* SetI3DL2Source(pBuf, pds3db, dwApply). DSI3DL2BUFFER: lDirect, lDirectHF,
+
+/* SetRolloffCurve(p, pflPoints, dwPointCount, apply): see distance_gain.
+ * The library keeps the game's pointer; we copy the points. */
+static void set_rolloff_curve(void)
+{
+    int id = src_of(ARG(0));
+    uint32_t pts = ARG(1), n = pts ? ARG(2) : 0;
+
+    if (n > MAX_CURVE) {
+        SDL_Log("dsound: a rolloff curve of %u points, the first %d kept", n, MAX_CURVE);
+        n = MAX_CURVE;
+    }
+    TRACE("3D 0x%08x SetRolloffCurve %u points, first %g", ARG(0), n, n ? fval(MEM32(pts)) : 0.0f);
+    if (id) {
+        src3d[id].curve_n = n;
+        for (uint32_t i = 0; i < n; i++)
+            src3d[id].curve[i] = fval(MEM32(pts + 4 * i));
+        apply_3d(id);
+    }
+    RETURN(16, DS_OK);
+}
+
+/* SetI3DL2Source(p, pds3db, dwApply). DSI3DL2BUFFER: lDirect, lDirectHF,
  * lRoom, lRoomHF, flRoomRolloffFactor, Obstruction {lHFLevel, flLFRatio},
  * Occlusion {lHFLevel, flLFRatio}. */
-static void trace_i3dl2_source(const char *what, uint32_t obj, uint32_t p)
+static void set_i3dl2_source(void)
 {
-    if (p)
-        TRACE("%s 0x%08x direct %d hf %d room %d hf %d rolloff %.2f obstruction %d %.2f "
-              "occlusion %d %.2f", what, obj, (int32_t)MEM32(p), (int32_t)MEM32(p + 4),
+    uint32_t p = ARG(1);
+    int id = any_voice_of(ARG(0));
+
+    if (p) {
+        TRACE("0x%08x SetI3DL2Source direct %d hf %d room %d hf %d rolloff %.2f obstruction %d %.2f "
+              "occlusion %d %.2f", ARG(0), (int32_t)MEM32(p), (int32_t)MEM32(p + 4),
               (int32_t)MEM32(p + 8), (int32_t)MEM32(p + 12), fval(MEM32(p + 16)),
               (int32_t)MEM32(p + 20), fval(MEM32(p + 24)), (int32_t)MEM32(p + 28),
               fval(MEM32(p + 32)));
-}
-/* IDirectSoundBuffer_SetI3DL2Source */
-#if LOONS_PARKED /* Loons: re-find in Loons (XDK 4531); Mad Dash address */
-void sub_002839BF(void)
-{
-    trace_i3dl2_source("buffer SetI3DL2Source", ARG(0), ARG(1));
-    if (ARG(1))
-        loons_voice_set_i3dl2(voice_of(ARG(0)), (int32_t)MEM32(ARG(1)), (int32_t)MEM32(ARG(1) + 8));
+        if (id)
+            loons_voice_set_i3dl2(id, (int32_t)MEM32(p), (int32_t)MEM32(p + 8));
+    }
     RETURN(12, DS_OK);
 }
-#endif
+
+void sub_00248ED8(void) { set_max_distance(); }    /* IDirectSoundBuffer_SetMaxDistance */
+void sub_00248EFC(void) { set_min_distance(); }    /* IDirectSoundBuffer_SetMinDistance */
+void sub_00248F20(void) { set_position(); }        /* IDirectSoundBuffer_SetPosition */
+void sub_00248F55(void) { RETURN(20, DS_OK); }     /* IDirectSoundBuffer_SetVelocity: Doppler */
+void sub_00248F8A(void) { RETURN(12, DS_OK); }     /* IDirectSoundBuffer_SetDistanceFactor */
+void sub_00248FAE(void) { RETURN(12, DS_OK); }     /* IDirectSoundBuffer_SetDopplerFactor */
+void sub_00248FD2(void) { set_rolloff_curve(); }   /* IDirectSoundBuffer_SetRolloffCurve */
+void sub_00248FF6(void) { set_i3dl2_source(); }    /* IDirectSoundBuffer_SetI3DL2Source */
+
+void sub_0024901B(void) { set_max_distance(); }    /* IDirectSoundStream_SetMaxDistance */
+void sub_00249033(void) { set_min_distance(); }    /* IDirectSoundStream_SetMinDistance */
+void sub_0024904B(void) { set_position(); }        /* IDirectSoundStream_SetPosition */
+void sub_00249074(void) { RETURN(20, DS_OK); }     /* IDirectSoundStream_SetVelocity: Doppler */
+void sub_0024909D(void) { RETURN(12, DS_OK); }     /* IDirectSoundStream_SetDistanceFactor */
+void sub_002490B5(void) { RETURN(12, DS_OK); }     /* IDirectSoundStream_SetDopplerFactor */
+void sub_002490CD(void) { set_rolloff_curve(); }   /* IDirectSoundStream_SetRolloffCurve (jmp 0x00248DD8) */
+void sub_002490D2(void) { set_i3dl2_source(); }    /* IDirectSoundStream_SetI3DL2Source (jmp 0x00248E32) */
 
 /* ── IDirectSoundStream ───────────────────────────────────────────────────
  * A stream is an XMediaObject: the game hands it packets with Process and
  * polls their status. Our stream objects carry the library's own vtable
- * (CDirectSoundStream, 0x002BE5A8), whose methods are replaced below, so
- * calls through the vtable and through the C wrappers both land here.
+ * (CDirectSoundStream, 0x002C67C8, set by its constructor 0x002497A1; the
+ * same slots as 4928's), whose methods are replaced below, so calls
+ * through the vtable and through the C wrappers both land here.
  *
  * Packets play back to back on a mixer voice (loons_voice_queue). The
  * descriptor the game passes may be on its stack, so each packet's
  * pdwCompletedSize, pdwStatus and completion event are copied when it is
  * queued, and written from the mixer thread when it has played. */
 
-#define TAG_STREAM          0x53524450u     /* "PDRS" */
-#define STREAM_VTABLE       0x002BE5A8u   /* CDirectSoundStream (its constructor, 0x002842BC) */
-
-#define STR_VTBL    0
-#define STR_TAG     4
-#define STR_VOICE   8
-#define STR_REFS    12
-#define STR_INDEX   16
-#define STR_SIZE    32
+#define STREAM_VTABLE       0x002C67C8u
 
 #define XMEDIAPACKET_STATUS_SUCCESS 0x00000000u
 #define XMEDIAPACKET_STATUS_PENDING 0x8000000Au
@@ -869,6 +1041,12 @@ static stream *stream_of(uint32_t obj)
     return i < MAX_STREAMS && streams[i].obj == obj ? &streams[i] : NULL;
 }
 
+static int stream_voice(uint32_t obj)
+{
+    stream *s = stream_of(obj);
+    return s ? s->voice : 0;
+}
+
 /* Mixer thread: a packet has been played, or flushed. */
 static void packet_done(void *user, uint32_t tag, bool flushed)
 {
@@ -881,48 +1059,34 @@ static void packet_done(void *user, uint32_t tag, bool flushed)
         MEM32(p->status) = flushed ? XMEDIAPACKET_STATUS_FLUSHED : XMEDIAPACKET_STATUS_SUCCESS;
 }
 
-/* DirectSoundCreateStream(pdssd, ppStream). DSSTREAMDESC: dwFlags,
- * dwMaxAttachedPackets, lpwfxFormat, lpfnCallback, lpvContext,
- * dwMixBinMask (3936; a DSMIXBINS pointer in 4928). */
-#if LOONS_PARKED /* Loons: re-find in Loons (XDK 4531); Mad Dash address */
-void sub_0028470F(void)
+/* IDirectSound_CreateSoundStream(pDS, pdssd, ppStream, pUnkOuter).
+ * DSSTREAMDESC: dwFlags, dwMaxAttachedPackets, lpwfxFormat, lpfnCallback,
+ * lpvContext, lpMixBins. */
+void sub_00249BEB(void)
 {
-    uint32_t desc = ARG(0), pp = ARG(1), wfx, mixbins, obj;
+    uint32_t desc = ARG(1), pp = ARG(2), obj;
     loons_voice_desc vd;
     stream *s = NULL;
-    int i;
+    int ch = 2;
 
     if (!desc || !pp)
-        RETURN(8, DSERR_INVALIDCALL);
-    for (i = 0; i < MAX_STREAMS && !s; i++)
+        RETURN(16, DSERR_INVALIDCALL);
+    for (int i = 0; i < MAX_STREAMS && !s; i++)
         if (!streams[i].obj)
             s = &streams[i];
     if (!s)
-        RETURN(8, DSERR_OUTOFMEMORY);
+        RETURN(16, DSERR_OUTOFMEMORY);
     if (!the_dsound)
         loons_mixer_init();
 
-    wfx = MEM32(desc + 8);
-    mixbins = MEM32(desc + 20);
     memset(&vd, 0, sizeof vd);
     vd.format = LOONS_FMT_PCM16;
     vd.channels = 2;
     vd.sample_rate = 48000;
-    if (wfx) {
-        uint16_t tag = MEM16(wfx), bits = MEM16(wfx + 14);
-        vd.channels = MEM16(wfx + 2) == 1 ? 1 : 2;
-        vd.sample_rate = MEM32(wfx + 4);
-        if (tag == 0x0069) {
-            vd.format = LOONS_FMT_XADPCM;
-            vd.samples_per_block = MEM16(wfx + 16) >= 2 ? MEM16(wfx + 18) : 64;
-        } else {
-            vd.format = bits == 8 ? LOONS_FMT_PCM8 : LOONS_FMT_PCM16;
-            if (tag != 1)
-                SDL_Log("dsound: stream format 0x%04x, treating as PCM", tag);
-        }
-    }
+    if (MEM32(desc + 8))
+        ch = read_format(MEM32(desc + 8), &vd, 2, "stream");
     vd.positional = (MEM32(desc) & 0x10) != 0;          /* DSSTREAMCAPS_CTRL3D */
-    vd.bin_count = bins_from_mask(mixbins, vd.positional, vd.channels, vd.bins);
+    vd.bin_count = bins_from_list(MEM32(desc + 20), vd.positional, ch, vd.bins);
 
     memset(s, 0, sizeof *s);
     s->voice = loons_voice_create(&vd);
@@ -931,7 +1095,7 @@ void sub_0028470F(void)
         if (s->voice)
             loons_voice_destroy(s->voice);
         s->voice = 0;
-        RETURN(8, DSERR_OUTOFMEMORY);
+        RETURN(16, DSERR_OUTOFMEMORY);
     }
     s->obj = obj;
     s->max_packets = MEM32(desc + 4) ? MEM32(desc + 4) : 1;
@@ -946,35 +1110,25 @@ void sub_0028470F(void)
     MEM32(obj + STR_REFS) = 1;
     MEM32(obj + STR_INDEX) = (uint32_t)(s - streams);
     loons_voice_set_packet_done(s->voice, packet_done, s);
-    if (s->voice < MAX_3D) {
-        /* A 3D stream is placed like a 3D buffer (src3d by voice id). */
-        memset(&src3d[s->voice], 0, sizeof src3d[s->voice]);
-        src3d[s->voice].used = vd.positional;
-        apply_3d(s->voice);
-    }
+    place_3d(s->voice, vd.positional);
     loons_voice_play(s->voice, false);    /* plays packets as they arrive */
     if (s->callback)
         note_once("stream packet callbacks");
     MEM32(pp) = obj;
-    SDL_Log("dsound: stream 0x%08x: %s %u ch %u Hz, %u packets", obj,
-            vd.format == LOONS_FMT_XADPCM ? "adpcm" : vd.format == LOONS_FMT_PCM8 ? "pcm8" : "pcm16",
-            vd.channels, vd.sample_rate, s->max_packets);
-    RETURN(8, DS_OK);
+    TRACE("stream 0x%08x: flags 0x%x, %s %u ch %u Hz, %u packets, %d bins (voice %d)", obj, MEM32(desc),
+          format_name(&vd), vd.channels, vd.sample_rate, s->max_packets, vd.bin_count, s->voice);
+    RETURN(16, DS_OK);
 }
-#endif
 
 /* CDirectSoundStream::AddRef(this) */
-#if LOONS_PARKED /* Loons: re-find in Loons (XDK 4531); Mad Dash address */
-void sub_00283F52(void)
+void sub_00247AAA(void)
 {
     uint32_t o = ARG(0);
     RETURN(4, stream_of(o) ? (MEM32(o + STR_REFS) += 1) : 0);
 }
-#endif
 
 /* CDirectSoundStream::Release(this) */
-#if LOONS_PARKED /* Loons: re-find in Loons (XDK 4531); Mad Dash address */
-void sub_00283F62(void)
+void sub_00247AF1(void)
 {
     uint32_t o = ARG(0), refs = 0;
     stream *s = stream_of(o);
@@ -993,12 +1147,10 @@ void sub_00283F62(void)
     }
     RETURN(4, refs);
 }
-#endif
 
 /* CDirectSoundStream::GetInfo(this, pInfo): XMEDIAINFO { dwFlags,
  * dwInputSize, dwOutputSize, dwMaxLookahead }. */
-#if LOONS_PARKED /* Loons: re-find in Loons (XDK 4531); Mad Dash address */
-void sub_002835ED(void)
+void sub_00247B3F(void)
 {
     stream *s = stream_of(ARG(0));
     uint32_t info = ARG(1);
@@ -1011,11 +1163,9 @@ void sub_002835ED(void)
     MEM32(info + 12) = 0;
     RETURN(8, DS_OK);
 }
-#endif
 
 /* CDirectSoundStream::GetStatus(this, pdwStatus) */
-#if LOONS_PARKED /* Loons: re-find in Loons (XDK 4531); Mad Dash address */
-void sub_00283692(void)
+void sub_00247C40(void)
 {
     stream *s = stream_of(ARG(0));
 
@@ -1026,13 +1176,11 @@ void sub_00283692(void)
                       ? XMO_STATUSF_ACCEPT_INPUT_DATA : 0;
     RETURN(8, DS_OK);
 }
-#endif
 
 /* CDirectSoundStream::Process(this, pInputPacket, pOutputPacket).
  * XMEDIAPACKET: pvBuffer, dwMaxSize, pdwCompletedSize, pdwStatus,
  * hCompletionEvent (pContext with a callback), prtTimestamp. */
-#if LOONS_PARKED /* Loons: re-find in Loons (XDK 4531); Mad Dash address */
-void sub_002836C7(void)
+void sub_00247C91(void)
 {
     stream *s = stream_of(ARG(0));
     uint32_t in = ARG(1), slot;
@@ -1059,79 +1207,74 @@ void sub_002836C7(void)
             MEM32(p->status) = XMEDIAPACKET_STATUS_FLUSHED;
         RETURN(12, DSERR_INVALIDCALL);
     }
-    TRACE("stream 0x%08x Process 0x%08x, %u bytes", ARG(0), MEM32(in), p->bytes);
+    TRACE_POLL("stream 0x%08x Process 0x%08x, %u bytes", ARG(0), MEM32(in), p->bytes);
     RETURN(12, DS_OK);
 }
-#endif
 
 /* CDirectSoundStream::Discontinuity(this): the end of the data for now;
  * what is queued still plays. */
-#if LOONS_PARKED /* Loons: re-find in Loons (XDK 4531); Mad Dash address */
-void sub_00283638(void)
+void sub_00247BA6(void)
 {
     RETURN(4, stream_of(ARG(0)) ? DS_OK : DSERR_INVALIDCALL);
 }
-#endif
 
 /* CDirectSoundStream::Flush(this) */
-#if LOONS_PARKED /* Loons: re-find in Loons (XDK 4531); Mad Dash address */
-void sub_00283665(void)
+void sub_00247BF3(void)
 {
     stream *s = stream_of(ARG(0));
     if (s)
         loons_voice_flush(s->voice);
     RETURN(4, s ? DS_OK : DSERR_INVALIDCALL);
 }
-#endif
 
-static int stream_voice(uint32_t obj)
-{
-    stream *s = stream_of(obj);
-    return s ? s->voice : 0;
-}
+/* IDirectSoundStream_* setters (5-byte jumps into CDirectSoundStream),
+ * same arguments as the buffer ones. */
 
-/* IDirectSoundStream_* setters, same arguments as the buffer ones. */
-/* CDirectSoundStream_SetVolume(pStream, lVolume): `ret 8` */
-#if LOONS_PARKED /* Loons: re-find in Loons (XDK 4531); Mad Dash address */
-void sub_002839DF(void)
+/* SetVolume(pStream, lVolume) */
+void sub_00248200(void)
 {
     int id = stream_voice(ARG(0));
     if (id)
-        loons_voice_set_volume(id, (int32_t)ARG(1));
+        loons_voice_set_volume(id, apu_volume(ARG(1)));
     TRACE("stream SetVolume 0x%08x %d", ARG(0), (int32_t)ARG(1));
     RETURN(8, DS_OK);
 }
-#endif
 
-/* IDirectSoundStream_SetPosition(pStream, x, y, z, apply): `ret 0x14`.
- * Mad Dash's ambient sounds (the menus' water among them) and many of its
- * effects are mono 3D streams: unplaced, they all played at full level. */
-#if LOONS_PARKED /* Loons: re-find in Loons (XDK 4531); Mad Dash address */
-void sub_002839F3(void)
+/* SetHeadroom(pStream, dwHeadroom) */
+void sub_00248205(void)
 {
     int id = stream_voice(ARG(0));
-    if (id > 0 && id < MAX_3D && src3d[id].used) {
-        for (int k = 0; k < 3; k++)
-            src3d[id].pos[k] = fval(ARG(1 + k));
-        TRACE("3D stream 0x%08x SetPosition %g %g %g apply %u", ARG(0), src3d[id].pos[0], src3d[id].pos[1],
-              src3d[id].pos[2], ARG(4));
-        apply_3d(id);
-    }
-    RETURN(20, DS_OK);
+    if (id)
+        loons_voice_set_headroom(id, ARG(1));
+    RETURN(8, DS_OK);
 }
-#endif
-/* IDirectSoundStream_SetI3DL2Source(pStream, pds3db, dwApply): a jump to
- * CDirectSoundStream_SetI3DL2Source (0x00283813, `ret 0xc`). */
-#if LOONS_PARKED /* Loons: re-find in Loons (XDK 4531); Mad Dash address */
-void sub_00283A1C(void)
+
+/* SetMixBins(pStream, pMixBins) */
+void sub_0024820A(void)
 {
-    trace_i3dl2_source("stream SetI3DL2Source", ARG(0), ARG(1));
-    if (ARG(1) && stream_of(ARG(0)))
-        loons_voice_set_i3dl2(stream_of(ARG(0))->voice, (int32_t)MEM32(ARG(1)),
-                            (int32_t)MEM32(ARG(1) + 8));
-    RETURN(12, DS_OK);
+    set_bins(stream_voice(ARG(0)), ARG(0), ARG(1));
+    RETURN(8, DS_OK);
 }
-#endif
+
+/* Pause(pStream, dwPause): DSSTREAMPAUSE_RESUME 0, DSSTREAMPAUSE_PAUSE 1.
+ * Pausing keeps the queued packets and the position. */
+void sub_0024820F(void)
+{
+    int id = stream_voice(ARG(0));
+    if (id)
+        loons_voice_pause(id, ARG(1) != 0);
+    TRACE("stream Pause 0x%08x %u", ARG(0), ARG(1));
+    RETURN(8, DS_OK);
+}
+
+/* SetFrequency(pStream, dwFrequency) (jmp 0x00248B48) */
+void sub_00249016(void)
+{
+    int id = stream_voice(ARG(0));
+    if (id)
+        loons_voice_set_frequency(id, ARG(1));
+    RETURN(8, DS_OK);
+}
 
 /* ── Warm reboot (src/guest/guest.c) ──────────────────────────────────────
  * The title boots again in place: its voices stop (without reporting to

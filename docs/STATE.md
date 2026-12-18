@@ -12,8 +12,9 @@ clean disc image (an earlier one was damaged, `docs/loons-facts.md`) the
 title boots and draws: the Infogrames, WB, Warthog and intro movies, the
 title screen, and after it the attract demo (character intros in the
 spotlight, then a level played by the computer, e.g. the saloon), with
-nothing dropped. No sound yet (DirectSound parked); input untested beyond
-the controller being opened.
+nothing dropped, with sound: the movies' (Bink), the title music, and the
+demo's 3D effects and ambience. Input untested beyond the controller
+being opened.
 
 ## How it fits together
 
@@ -35,11 +36,15 @@ the controller being opened.
   SET_TRANSFORM_EXECUTION_MODE/PROGRAM_START. New for Loons:
   DrawVerticesUP (the movies), SetPixelShaderConstant (the title screen),
   SetViewport clipped to the target (Loons asks for 0x80000000 square).
-  `src/hle/input_hle.c`: XInitDevices, XGetDevices, XGetDeviceChanges,
+  `src/hle/dsound_hle.c`: DirectSound, from Orta Recomp's (4928 is laid
+  out as 4531) with Mad Dash's fixes; every entry point the game and Bink
+  call, rolloff curves as the library applies them, volumes above 0 dB
+  silent as on the APU (`docs/loons-facts.md`). `src/hle/input_hle.c`:
+  XInitDevices, XGetDevices, XGetDeviceChanges,
   XInputOpen/Close/GetState, XInputGetCapabilities, XInputSetState.
 - Still parked: Begin/EndPushBuffer and LoadVertexShaderProgram (not seen
-  in Loons), DrawVerticesUP with a vertex program (logged, not drawn), all
-  of DirectSound, the call-trace hooks (`d3d_calltrace.c`, regenerate with
+  in Loons), DrawVerticesUP with a vertex program (logged, not drawn), the
+  call-trace hooks (`d3d_calltrace.c`, regenerate with
   `tools/gen_d3d_calltrace.py --symbols build/xdk_symbols.txt`), and Mad
   Dash's game hooks (`stream_wait.c`, `widescreen.c`, `unlocks.c`,
   `logos.c`, `bink_diff.c`, the text hooks in `d3d_hle.c`).
@@ -49,16 +54,14 @@ the controller being opened.
 
 ## Next
 
-1. DirectSound (DSOUND 4531): DirectSoundCreate 0x00249E80 and the methods
-   XbSymbolDatabase names; find CreateSoundBuffer, DirectSoundCreateStream,
-   Release and the listener setters by disassembly. 4531 is closer to Orta's
-   4928 than to Mad Dash's 3936 (DSMIXBINS pointers rather than masks?
-   check): compare both repos' `dsound_hle.c` before choosing a base.
-   Expect `[ICALL] Failed to resolve VA` lines: add them to
-   `tools/loons_seeds.json` as `"observed": true`.
+1. `[ICALL] Failed to resolve VA` 0x0027F704, 0x0027FFE9 (boot) and
+   0x000B2C90 (the attract demo, about 5 a second): add them to
+   `tools/loons_seeds.json` as `"observed": true` and recompile.
 2. Play it with a controller on Windows: menus, a match, every level;
    compare with the console for missing effects (fog, lights, render
-   targets: SetRenderTarget is not hooked).
+   targets: SetRenderTarget is not hooked) and sound (stream completion
+   events and callbacks are recorded, not signalled; Doppler, cones,
+   obstruction and occlusion not done).
 3. Then the extras, as Orta Recomp and Mad Dash Recomp have them:
    widescreen, frame interpolation, local multiplayer (4 players; the game's
    own split-screen/multiplayer to be learned), cheats, skip logos, sound
