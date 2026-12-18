@@ -20,7 +20,7 @@ The same set as our other Xbox ports (Orta Recomp, Mad Dash Recomp):
 
 - Higher resolutions, widescreen, anti-aliasing and anisotropic filtering
 - Smooth motion above 60 fps (frame interpolation), and Lossless Scaling
-  frame generation with your own copy of Lossless Scaling (PC)
+  frame generation with your own copy of Lossless Scaling (PC and Android)
 - Color correction, CRT look and bloom
 - Local multiplayer for up to 4 players, with each controller assigned to
   a player

@@ -280,11 +280,12 @@ if(EXISTS "${LOONS_GEN_DIR}/recomp_dispatch.c")
     # SDK's or the system's. Without any, the game builds without it.
     set(LOONS_SPIRV_HEADERS "" CACHE PATH "Folder holding spirv/unified1/spirv.hpp (SPIRV-Headers' include)")
     set(LOONS_SPIRV_FOUND "")
-    # Not on Android: on the RP6 (Adreno 740) it took the GPU 40-68 ms a
-    # frame at 1080p, more with a smaller flow scale (android/PLAN.md).
+    # Android too (as btgarecomp's), though heavy there: Orta measured
+    # 40-68 ms of GPU a frame at 1080p on an Adreno 740 with the stock
+    # driver; Turnip (Advanced > GPU driver) may do better.
     foreach(dir "${LOONS_SPIRV_HEADERS}" "${CMAKE_CURRENT_SOURCE_DIR}/external/SPIRV-Headers/include"
                 "$ENV{VULKAN_SDK}/include" "$ENV{VULKAN_SDK}/Include" "/usr/include")
-        if(NOT ANDROID AND NOT LOONS_SPIRV_FOUND AND dir AND EXISTS "${dir}/spirv/unified1/spirv.hpp")
+        if(NOT LOONS_SPIRV_FOUND AND dir AND EXISTS "${dir}/spirv/unified1/spirv.hpp")
             set(LOONS_SPIRV_FOUND "${dir}")
         endif()
     endforeach()
@@ -301,8 +302,6 @@ if(EXISTS "${LOONS_GEN_DIR}/recomp_dispatch.c")
         target_sources(loons_host PRIVATE src/gfx/lsfg_present.cpp)
         target_compile_definitions(loons_host PUBLIC LOONS_HAVE_LSFG=1)
         target_link_libraries(loons_host PUBLIC lsfg)
-    elseif(ANDROID)
-        message(STATUS "Loons Recomp: no Lossless Scaling frame generation on Android")
     else()
         message(STATUS "Loons Recomp: no SPIR-V headers (run git submodule update --init, or set LOONS_SPIRV_HEADERS); "
                        "building without Lossless Scaling frame generation")

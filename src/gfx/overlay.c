@@ -97,10 +97,11 @@ static const int cheats_items[] = { ITEM_CHARS, ITEM_LEVELS, ITEM_BACK };
 /* Android's on-screen controls (src/android/touch_controls.c). */
 static const int touch_items[] = { ITEM_TOUCH, ITEM_TOUCH_SIZE, ITEM_TOUCH_ALPHA, ITEM_BACK };
 #ifdef __ANDROID__
-/* No Lossless Scaling on Android (CMakeLists.txt): frame generation is Off
- * or our interpolation, and there is no Lossless.dll to choose. */
-static const int advanced_game[] = { ITEM_INTERP, ITEM_VSH, ITEM_FVF, ITEM_FPS, ITEM_GPUDRV, ITEM_ABOUT, ITEM_BACK };
-static const int advanced_launcher[] = { ITEM_INTERP, ITEM_VSH, ITEM_FVF, ITEM_FPS, ITEM_GPUDRV, ITEM_ABOUT, ITEM_BACK };
+/* As the PC's, with the GPU driver (Turnip) in place of the graphics API. */
+static const int advanced_game[] = { ITEM_INTERP, ITEM_LSMODE, ITEM_LSDLL, ITEM_VSH, ITEM_FVF, ITEM_FPS, ITEM_GPUDRV,
+                                     ITEM_ABOUT, ITEM_BACK };
+static const int advanced_launcher[] = { ITEM_INTERP, ITEM_LSMODE, ITEM_LSDLL, ITEM_VSH, ITEM_FVF, ITEM_FPS, ITEM_GPUDRV,
+                                         ITEM_ABOUT, ITEM_BACK };
 #else
 static const int advanced_game[] = { ITEM_INTERP, ITEM_LSMODE, ITEM_LSDLL, ITEM_VSH, ITEM_FVF, ITEM_FPS, ITEM_ABOUT, ITEM_BACK };
 static const int advanced_launcher[] = { ITEM_INTERP, ITEM_LSMODE, ITEM_LSDLL, ITEM_VSH, ITEM_FVF, ITEM_FPS, ITEM_GPU,
@@ -221,10 +222,10 @@ static void set_open(bool on)
 /* Frame generation steps: off, our blending (renderer.c), Lossless
  * Scaling's at 2x, 3x, 4x (lsfg_present.cpp). */
 /* Off, our interpolation, then Lossless Scaling 2x-4x (where built). */
-#ifdef __ANDROID__
-#define FRAME_GEN_STEPS 1
-#else
+#ifdef LOONS_HAVE_LSFG
 #define FRAME_GEN_STEPS 4
+#else
+#define FRAME_GEN_STEPS 1
 #endif
 
 static int frame_gen_step(const loons_settings *s)
@@ -313,6 +314,26 @@ static void take_picked_dll(void)
     take_picked_driver();
     if (SDL_GetAtomicInt(&dll_picked)) {
         SDL_SetAtomicInt(&dll_picked, 0);
+#ifdef __ANDROID__
+        /* The picker gives a content:// address, which only SDL's own file
+         * calls open: a copy in the app's storage, where the library is
+         * loaded from (and loons_lsfg_find_dll looks). */
+        {
+            char dir[LOONS_PATH_MAX], dst[LOONS_PATH_MAX];
+            size_t size = 0;
+            void *data = SDL_LoadFile(picked_dll, &size);
+            snprintf(dir, sizeof dir, "%slossless_scaling", loons_data_dir());
+            snprintf(dst, sizeof dst, "%s/Lossless.dll", dir);
+            SDL_CreateDirectory(dir);
+            if (data && size && SDL_SaveFile(dst, data, size)) {
+                SDL_Log("overlay: Lossless.dll copied to %s (%zu bytes)", dst, size);
+                SDL_strlcpy(picked_dll, dst, sizeof picked_dll);
+            } else {
+                SDL_Log("overlay: Lossless.dll could not be copied: %s", SDL_GetError());
+            }
+            SDL_free(data);
+        }
+#endif
         SDL_strlcpy(loons_settings_get()->lsfg_dll, picked_dll, sizeof loons_settings_get()->lsfg_dll);
         dirty = true;
         loons_settings_save();

@@ -20,7 +20,7 @@ static void guard_path(char *out, size_t n)
     snprintf(out, n, "%sgpu_driver_trying", loons_data_dir());
 }
 
-/* A static String method of MadDashActivity with one String argument (or
+/* A static String method of LoonsActivity with one String argument (or
  * none), its answer in out. */
 static bool call_activity(const char *method, const char *arg, char *out, size_t n)
 {

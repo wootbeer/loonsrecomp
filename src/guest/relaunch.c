@@ -21,7 +21,7 @@
  * starts again on that program with --launch-data. The window closes and
  * opens again; settings, the window's place and the log carry on (the log
  * is appended to). On Android the activity starts again the same way
- * (MadDashActivity.restartWith).
+ * (LoonsActivity.restartWith).
  */
 
 #include "guest/guest.h"
@@ -227,7 +227,7 @@ static void restart_on(loons_program program, const char *data_file)
     }
 #elif defined(__ANDROID__)
     {
-        /* An app cannot exec itself: MadDashActivity.restartWith hands the
+        /* An app cannot exec itself: LoonsActivity.restartWith hands the
          * arguments (without argv[0]) to RelaunchActivity, in a process of
          * its own, which starts the game again once this process ends. */
         JNIEnv *env = (JNIEnv *)SDL_GetAndroidJNIEnv();

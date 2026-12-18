@@ -25,18 +25,17 @@
 #include "gfx/overlay.h"
 
 /* Buttons, in descore's order; a held button sends its own index as its key
- * (U-TURN sends L's and R's: Orta turned round on both at once). Labels
- * are still Orta Recomp's actions (A fires, X boosts, B brakes, Y changes
- * form, Black is berserk): to be relabelled and laid out for Mad Dash's
- * controls when Android is taken up. */
+ * (L+R sends both triggers at once, Orta's layout kept). Labelled as on
+ * the Xbox pad, so they match the game's own on-screen prompts (A and B in
+ * its menus). */
 enum {
     BUTTON_A, BUTTON_B, BUTTON_X, BUTTON_Y, BUTTON_LT, BUTTON_RT, BUTTON_BLACK, BUTTON_START,
     BUTTON_UTURN,               /* L and R together */
     BUTTON_MENU,                /* a tap button: the options (Java sends F1) */
     BUTTON_COUNT
 };
-static const char *const labels[BUTTON_COUNT] = { "FIRE", "BRAKE", "BOOST", "MORPH", "L", "R",
-                                                  "BERSERK", "START", "180", "MENU" };
+static const char *const labels[BUTTON_COUNT] = { "A", "B", "X", "Y", "L", "R",
+                                                  "BLACK", "START", "L+R", "MENU" };
 
 /* XINPUT_GAMEPAD: bAnalogButtons[] index of A, B, X, Y, the triggers and
  * Black; wButtons bit of Start. */

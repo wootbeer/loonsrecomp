@@ -80,8 +80,10 @@ being opened.
    interpolation blends in play (`loons_guest_in_level`: the camera
    recomputed last is a level's); LSFG untried (Windows only). To reach a level unattended: `LOONS_INPUT_SCRIPT`
    with Start at frames 300, 600, 900, then A every 150 frames.
-4. Android (`android/`, renamed only, never built for Loons; touch labels
-   are Orta's).
+4. Android (`android/README.md`): the release APK builds (arm64, with
+   Turnip through libadrenotools and Lossless Scaling, which Orta leaves
+   out there for its GPU cost); never run on a device yet. Touch buttons
+   are labelled as the pad.
 
 ## Testing
 

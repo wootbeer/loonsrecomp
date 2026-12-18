@@ -187,7 +187,7 @@ static void SDLCALL log_to_file_and_logcat(void *user, int category, SDL_LogPrio
                         "Loons", message);
 }
 
-/* android/: MadDashActivity leaves a marker in the app's storage while the game
+/* android/: LoonsActivity leaves a marker in the app's storage while the game
  * is in front, to tell a crash at the next start; a quit removes it. */
 static void remove_running_marker(void)
 {
