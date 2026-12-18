@@ -7,14 +7,13 @@ xboxrecomp patches, renamed for Loons (`LoonsRecomp`, `loonsrecomp.ini`,
 `LOONS_*`, `loons_*`). Facts about the game: `docs/loons-facts.md`.
 
 The USA `default.xbe` (IG-006, XDK 4531) recompiles (16,920 functions, 70
-C files) and the whole thing builds and links on Linux. The owner's disc
-image is damaged (files one sector off, `docs/loons-facts.md`); read one
-sector on (cloud scratch copy, damaged tails zeroed, `wb.bik` replaced by
-another movie) the title boots without a crash: loads its shaders, fonts,
-text and packs, creates the device, opens controller 1, plays the
-Infogrames, WB, Warthog and intro movies at 59.94 fps and goes on to the
-front end. Nothing is drawn yet (draw path parked). A clean disc image is
-still needed.
+C files) and the whole thing builds and links on Linux. On the owner's
+clean disc image (an earlier one was damaged, `docs/loons-facts.md`) the
+title boots without a crash: loads its shaders, fonts, text and packs,
+creates the device, opens controller 1, plays the Infogrames, WB, Warthog
+and intro movies at 59.94 fps, then loads the Jungle level (`JU`: loading
+screen, animations, packs), likely the attract demo. Nothing is drawn yet
+(draw path parked) and there is no sound (DirectSound parked).
 
 ## How it fits together
 
@@ -48,7 +47,7 @@ still needed.
 ## Next
 
 1. Re-find the draw path (render states, textures, draws) in 4531 so the
-   movies and menus show. Get a clean disc image from the owner.
+   movies and menus show.
    Expect `[ICALL] Failed to resolve VA` lines: add them to
    `tools/loons_seeds.json` as `"observed": true`.
 2. DirectSound (DSOUND 4531): DirectSoundCreate 0x00249E80 and the methods

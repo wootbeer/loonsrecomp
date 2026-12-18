@@ -50,7 +50,9 @@ strings name paths below these (`sfx\<genre>`, `characters\<name>`...).
   The `.dxb` (an MDXB0201 resource bundle) follows at 2048, the ResInfo
   text at the end.
 - A damaged disc image seen (a rebuilt 2.37 GB XISO; folders extracted
-  from it match it byte for byte): from `StartUp\FrontEnd\Gallery` on
+  from it match it byte for byte). Its table lacks one file,
+  `StartUp\FrontEnd\Gallery\The_Temple_of_Loon.dds` (one sector), whose
+  data is still there; from `StartUp\FrontEnd\Gallery` on
   (sector 563,990) its file table points one sector before each file's
   data, while folder listings sit where the table says, over the last
   sector of the file before them (77 files lose their tail, a few bytes to
@@ -60,6 +62,8 @@ strings name paths below these (`sfx\<genre>`, `characters\<name>`...).
   game finds nothing in its packs and stops on the error screen.
   `src/assets.c` refuses such a copy (warthog.bik must start with "BIK").
   Read one sector on, the rest is intact (Bink sizes match the table).
+  A good image: 4,521 files, every movie, sound, pack and texture starting
+  with its header where the table says, no overlaps.
 
 ## XDK functions (XbSymbolDatabase on the USA XBE)
 
