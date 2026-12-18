@@ -49,11 +49,17 @@ strings name paths below these (`sfx\<genre>`, `characters\<name>`...).
   the second character (`:\...`) with the `d:\...` path asked for.
   The `.dxb` (an MDXB0201 resource bundle) follows at 2048, the ResInfo
   text at the end.
-- A damaged extraction seen: large files shifted by one 2048-byte sector
-  (a stray sector first, the last one lost): packs, WAVs, WMAs, Bink
-  movies. The game then finds nothing in its packs and stops on the error
-  screen. `src/assets.c` refuses such a folder (warthog.bik must start with
-  "BIK").
+- A damaged disc image seen (a rebuilt 2.37 GB XISO; folders extracted
+  from it match it byte for byte): from `StartUp\FrontEnd\Gallery` on
+  (sector 563,990) its file table points one sector before each file's
+  data, while folder listings sit where the table says, over the last
+  sector of the file before them (77 files lose their tail, a few bytes to
+  2 KB; `StartUp\FrontEnd\HighScores\AllowedLetters.txt` and
+  `StartUp\LFXShaders\YellowRed.dxb` are lost whole). Sector 0 of an
+  affected pack is then another file's tail or a folder listing, so the
+  game finds nothing in its packs and stops on the error screen.
+  `src/assets.c` refuses such a copy (warthog.bik must start with "BIK").
+  Read one sector on, the rest is intact (Bink sizes match the table).
 
 ## XDK functions (XbSymbolDatabase on the USA XBE)
 
