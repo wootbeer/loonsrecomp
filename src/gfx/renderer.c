@@ -3413,10 +3413,11 @@ static void bloom_pass(SDL_GPUCommandBuffer *cmd, int level)
     if (msaa_resolve_only)
         ms = NULL;      /* the samples are not kept: added into the resolved picture, which seeds the next pass */
     int samples_log2 = ms ? (nsamples >= 8 ? 3 : nsamples >= 4 ? 2 : nsamples >= 2 ? 1 : 0) : 0;
-    /* The same glow at two strengths, around the bright lights (Orta's
-     * picture is dark: half of an episode 1 frame is under 20 of 255).
-     * High 0.4, Low 0.2, by the player's eye. */
-    float threshold = 0.60f, strength = level >= 2 ? 0.4f : 0.2f;
+    /* Concept of Love's values, made for JSRF's cel-shaded picture, which
+     * Loons' is like (flat, bright colors; Orta's, these came from, is
+     * dark): Low only the brightest, a light touch; High more of the
+     * picture, a little stronger. One blur round: two spread too far. */
+    float threshold = level >= 2 ? 0.62f : 0.78f, strength = level >= 2 ? 0.30f : 0.15f;
     int rounds = 1;
 
     if (bloom_failed || !color || !screen_vs || (cur_target && cur_target->depth_only))

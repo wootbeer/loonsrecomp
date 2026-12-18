@@ -59,7 +59,9 @@ being opened.
   reads its progress, the save untouched; the level select shows every
   level open, choosing one not yet tried); Vibration (0-100 %, the
   game's own rumble); our own icon (`tools/make_icon.py`: a gold star in
-  a film ring). HUD Edges (Mad Dash's) is not offered.
+  a film ring); bloom at Concept of Love's values (a cel-shaded picture
+  like JSRF's: the ink lines are triangles, not lines, so they scale and
+  interpolate as the rest). HUD Edges (Mad Dash's) is not offered.
 - `src/assets.c`: a game folder needs `default.xbe` and `StartUp` (the
   disc's layout, `docs/loons-facts.md`), and refuses a damaged extraction
   (warthog.bik not starting with "BIK").
@@ -69,8 +71,9 @@ being opened.
 1. New `[ICALL] Failed to resolve VA` lines in play: add each to
    `tools/loons_seeds.json` as `"observed": true` and recompile.
 2. Play it with a controller on Windows: menus, a match, every level;
-   compare with the console for missing effects (fog, lights, render
-   targets: SetRenderTarget is not hooked) and sound (stream completion
+   compare with the console for missing effects (fog, lights; views
+   drawn into textures go through SetRenderTarget, hooked, but no level
+   played here used one) and sound (stream completion
    events and callbacks are recorded, not signalled; Doppler, cones,
    obstruction and occlusion not done).
 3. The other extras: local multiplayer (the input layer maps pads to

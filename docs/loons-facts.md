@@ -78,6 +78,16 @@ BlockUntilVerticalBlank 0x0020F140 (`ret`), Direct3D_CreateDevice
 device +0x2278, synchronous flag 0x0021EDA8), D3D_BlockOnTime 0x0020EBB0
 (`ret 8`). The rest: `build/xdk_symbols.txt`.
 
+Render targets: the back buffers are at device +0x207C (three slots;
+GetBackBuffer 0x0020F850, `ret 0xc`, hands them out). SetRenderTarget
+0x0020F320 (`ret 8`), CopyRects 0x0020F980 (`ret 0x14`). The game draws
+into a texture only through 0x001AD110 (cdecl: index into the table at
+[0x00334D48]+0x14, 0x34 bytes an entry: width +0, height +4, texture
++0x1C; 0x200 goes back to the back buffer, with the depth surface it made
+released). Its callers: 0x000A4D10 (a vtable method, 0x0029845C),
+0x00178AD0 and 0x0019E2B0. At boot it copies the dashboard's persisted
+picture (0x0020F170) to the back buffers with CopyRects (0x00019F28).
+
 XAPI input: XInitDevices 0x0027F963, XGetDevices 0x00280658,
 XGetDeviceChanges 0x0028067A, XInputOpen 0x0028034D (`ret 0x10`),
 XInputClose 0x002803A3, XInputGetCapabilities 0x002803AF, XInputGetState

@@ -283,6 +283,7 @@ void sub_0020F140(void)
  * The XDK's own CreateDevice still runs: it builds the device structure the
  * rest of the library and the game's inline code read. We open our window
  * at the back buffer size the game asked for. */
+static void note_backbuffers(void);
 extern void sub_002107D0_gen(void);
 void sub_002107D0(void)
 {
@@ -312,6 +313,7 @@ void sub_002107D0(void)
         exit(1);
     }
     sub_002107D0_gen();
+    note_backbuffers();
     SDL_Log("d3d: CreateDevice returned 0x%08x, device 0x%08x", g_eax, MEM32(D3D_DEVICE_PTR));
 }
 
@@ -853,20 +855,141 @@ static void state_init(void)
 #define WRAP_BEGIN(n) uint32_t a[n]; for (int i_ = 0; i_ < (n); i_++) a[i_] = MEM32(g_esp + 4 + 4 * i_)
 
 /* ── Render targets ───────────────────────────────────────────────────────
- * Mad Dash's title draws to the back buffer CreateDevice set, which is
- * where cur_rt starts (data 0). SetRenderTarget is not hooked yet: no
- * other target is known. D3DSurface: Common, Data +4, Lock +8,
- * Format +0xC, Size +0x10, Parent +0x14. */
+ * The back and front buffers are surface objects CreateDevice makes and
+ * keeps in the device at DEV_BACKBUFFERS (GetBackBuffer, Loons 0x0020F850,
+ * hands them out by index); CreateDevice also sets one as the target before
+ * it is known. Any other surface set as a target is drawn on the GPU (see
+ * loons_gfx_set_target): Loons draws views into textures through
+ * 0x001AD110. D3DSurface: Common, Data +4, Lock +8, Format +0xC,
+ * Size +0x10, Parent +0x14. */
 
+#define DEV_BACKBUFFERS 0x207Cu
 #define MAX_BACKBUFFERS 8
 static uint32_t backbuffers[MAX_BACKBUFFERS];
 static int nbackbuffers;
 static loons_surface cur_rt;                           /* data 0: back buffer */
 static uint32_t cur_zformat;                         /* D3DFORMAT of the depth surface */
 
+static void note_backbuffer(uint32_t surf)
+{
+    if (!surf)
+        return;
+    for (int i = 0; i < nbackbuffers; i++)
+        if (backbuffers[i] == surf)
+            return;
+    if (nbackbuffers < MAX_BACKBUFFERS) {
+        backbuffers[nbackbuffers++] = surf;
+        SDL_Log("d3d: back buffer %d: surface 0x%08x data 0x%08x", nbackbuffers - 1, surf, MEM32(surf + 4));
+    }
+}
+
+/* After CreateDevice: the buffers it made, and the target it set re-resolved
+ * now that they are known. */
+static void note_device_buffers(void)
+{
+    uint32_t dev = MEM32(D3D_DEVICE_PTR);
+    for (uint32_t i = 0; dev && i < 3; i++)
+        note_backbuffer(MEM32(dev + DEV_BACKBUFFERS + 4 * i));
+}
+
+static void note_backbuffers(void)
+{
+    note_device_buffers();
+    for (int i = 0; cur_rt.data && i < nbackbuffers; i++)
+        if (MEM32(backbuffers[i] + 4) == cur_rt.data) {
+            memset(&cur_rt, 0, sizeof cur_rt);
+            loons_gfx_set_target(&cur_rt);
+            break;
+        }
+}
+
 static void target_size(int *w, int *h)
 {
     loons_gfx_surface_size(&cur_rt, w, h);
+}
+
+static loons_surface surface_of(uint32_t surf)
+{
+    loons_surface s = { 0, 0, 0 };
+
+    if (!surf)
+        return s;
+    for (int i = 0; i < nbackbuffers; i++)
+        if (backbuffers[i] == surf || MEM32(backbuffers[i] + 4) == MEM32(surf + 4))
+            return s;
+    s.data = MEM32(surf + 4);
+    s.format_word = MEM32(surf + 0xC);
+    s.size_word = MEM32(surf + 0x10);
+    return s;
+}
+
+/* D3DDevice_GetBackBuffer(BackBuffer, Type, ppBackBuffer): `ret 0xc`
+ * (Loons 0x0020F850). */
+extern void sub_0020F850_gen(void);
+void sub_0020F850(void)
+{
+    WRAP_BEGIN(3);
+    sub_0020F850_gen();
+    if (a[2])
+        note_backbuffer(MEM32(a[2]));
+}
+
+/* D3DDevice_SetRenderTarget(pRenderTarget, pNewZStencil): `ret 8` (Loons
+ * 0x0020F320). NULL keeps the current color target; the depth surface goes
+ * to the renderer each time, since a depth-only pass is keyed by it. */
+extern void sub_0020F320_gen(void);
+void sub_0020F320(void)
+{
+    WRAP_BEGIN(2);
+    note_device_buffers();      /* CreateDevice sets one before we see them */
+    {
+        loons_surface z = surface_of(a[1]);
+        loons_gfx_set_depth(&z);
+        cur_zformat = a[1] ? (z.format_word >> 8) & 0xFF : 0;
+    }
+    if (a[0])
+        cur_rt = surface_of(a[0]);
+    loons_gfx_set_target(&cur_rt);
+    if (getenv("LOONS_D3D_TRACE"))
+        SDL_Log("d3d: SetRenderTarget 0x%08x data 0x%08x format 0x%08x size 0x%08x, depth 0x%08x",
+                a[0], cur_rt.data, cur_rt.format_word, cur_rt.size_word, a[1] ? MEM32(a[1] + 4) : 0);
+    sub_0020F320_gen();     /* also resets the viewport to the target */
+}
+
+/* D3DDevice_CopyRects(pSourceSurface, pSourceRectsArray, cRects,
+ *                     pDestinationSurface, pDestPointsArray): `ret 0x14`
+ * (Loons 0x0020F980). RECTs are {left, top, right, bottom}, POINTs {x, y};
+ * no stretching. Loons copies the dashboard's persisted picture to the
+ * back buffers at boot. */
+extern void sub_0020F980_gen(void);
+void sub_0020F980(void)
+{
+    loons_surface src, dst;
+    uint32_t n;
+
+    WRAP_BEGIN(5);
+    src = surface_of(a[0]);
+    dst = surface_of(a[3]);
+    n = a[1] ? a[2] : 1;
+    for (uint32_t i = 0; i < n && i < 64; i++) {
+        int x = 0, y = 0, w, h, dx, dy;
+        if (a[1]) {
+            uint32_t r = a[1] + 16 * i;
+            x = (int)MEM32(r);
+            y = (int)MEM32(r + 4);
+            w = (int)MEM32(r + 8) - x;
+            h = (int)MEM32(r + 12) - y;
+        } else {
+            loons_gfx_surface_size(&src, &w, &h);
+        }
+        dx = a[4] ? (int)MEM32(a[4] + 8 * i) : x;
+        dy = a[4] ? (int)MEM32(a[4] + 8 * i + 4) : y;
+        if (getenv("LOONS_D3D_TRACE"))
+            SDL_Log("d3d: CopyRects 0x%08x -> 0x%08x (%d,%d %dx%d) at %d,%d",
+                    src.data, dst.data, x, y, w, h, dx, dy);
+        loons_gfx_copy_rect(&src, &dst, x, y, w, h, dx, dy);
+    }
+    sub_0020F980_gen();
 }
 
 /* ── Fixed-function lighting state ─────────────────────────────────────── */
