@@ -41,7 +41,7 @@ static bool loons_gfx_lsfg_active(void) { return false; }
 #endif
 
 enum { ITEM_SCALE, ITEM_MSAA, ITEM_ANISO, ITEM_ASPECT, ITEM_HUD, ITEM_FIT, ITEM_SOFT, ITEM_VSYNC, ITEM_RATE, ITEM_VOLUME,
-       ITEM_FPS, ITEM_VSH, ITEM_FVF, ITEM_INTERP, ITEM_LSMODE, ITEM_LSDLL, ITEM_LOGOS, ITEM_LAUNCHER, ITEM_MULTI, ITEM_ASSIGN, ITEM_3D, ITEM_HRTF,
+       ITEM_FPS, ITEM_VSH, ITEM_FVF, ITEM_INTERP, ITEM_LSMODE, ITEM_LSDLL, ITEM_LOGOS, ITEM_LAUNCHER, ITEM_MULTI, ITEM_ASSIGN, ITEM_RUMBLE, ITEM_3D, ITEM_HRTF,
        ITEM_TOUCH, ITEM_TOUCH_SIZE, ITEM_TOUCH_ALPHA, ITEM_CHARS, ITEM_LEVELS, ITEM_ABOUT, ITEM_CONTROLS, ITEM_CLOSE, ITEM_QUIT,
        /* the launcher's own */
        ITEM_START, ITEM_PICK, ITEM_GPU, ITEM_GPUDRV, ITEM_FULLSCREEN, ITEM_EXIT,
@@ -75,23 +75,22 @@ static const int launcher_main[] = { ITEM_START, ITEM_PICK, ITEM_GO_DISPLAY, ITE
 #ifdef __ANDROID__
 /* Always fullscreen there: no Fullscreen line; and always in step with the
  * screen (apply_vsync, renderer.c): no VSync line. */
-static const int display_game[] = { ITEM_SCALE, ITEM_MSAA, ITEM_ANISO, ITEM_ASPECT, ITEM_HUD, ITEM_FIT, ITEM_SOFT, ITEM_RATE,
+static const int display_game[] = { ITEM_SCALE, ITEM_MSAA, ITEM_ANISO, ITEM_ASPECT, ITEM_FIT, ITEM_SOFT, ITEM_RATE,
                                     ITEM_PIC_BLOOM, ITEM_GO_PICTURE, ITEM_BACK };
-static const int display_launcher[] = { ITEM_SCALE, ITEM_MSAA, ITEM_ANISO, ITEM_ASPECT, ITEM_HUD, ITEM_FIT, ITEM_SOFT,
+static const int display_launcher[] = { ITEM_SCALE, ITEM_MSAA, ITEM_ANISO, ITEM_ASPECT, ITEM_FIT, ITEM_SOFT,
                                         ITEM_RATE, ITEM_PIC_BLOOM, ITEM_GO_PICTURE, ITEM_BACK };
 #else
-static const int display_game[] = { ITEM_SCALE, ITEM_MSAA, ITEM_ANISO, ITEM_ASPECT, ITEM_HUD, ITEM_FIT, ITEM_SOFT, ITEM_VSYNC, ITEM_RATE,
+static const int display_game[] = { ITEM_SCALE, ITEM_MSAA, ITEM_ANISO, ITEM_ASPECT, ITEM_FIT, ITEM_SOFT, ITEM_VSYNC, ITEM_RATE,
                                     ITEM_PIC_BLOOM, ITEM_GO_PICTURE, ITEM_BACK };
-static const int display_launcher[] = { ITEM_SCALE, ITEM_MSAA, ITEM_ANISO, ITEM_ASPECT, ITEM_HUD, ITEM_FIT, ITEM_FULLSCREEN, ITEM_SOFT,
+static const int display_launcher[] = { ITEM_SCALE, ITEM_MSAA, ITEM_ANISO, ITEM_ASPECT, ITEM_FIT, ITEM_FULLSCREEN, ITEM_SOFT,
                                         ITEM_VSYNC, ITEM_RATE, ITEM_PIC_BLOOM, ITEM_GO_PICTURE, ITEM_BACK };
 #endif
 static const int picture_items[] = { ITEM_PIC_LOOK, ITEM_PIC_BRIGHT, ITEM_PIC_CONTRAST, ITEM_PIC_GAMMA, ITEM_PIC_SAT,
                                      ITEM_PIC_RESET, ITEM_BACK };
 static const int sound_items[] = { ITEM_VOLUME, ITEM_3D, ITEM_HRTF, ITEM_BACK };
-/* Not offered: vibration (Mad Dash never calls XInputSetState), a movie
- * framing choice (its Bink movies are not marked for the renderer) and
- * shadow-map size (its shadows are stencil volumes). */
-static const int gameplay_items[] = { ITEM_LOGOS, ITEM_LAUNCHER, ITEM_MULTI, ITEM_ASSIGN, ITEM_BACK };
+/* Not offered: a movie framing choice (its Bink movies are not marked for
+ * the renderer) and shadow-map size (its shadows are stencil volumes). */
+static const int gameplay_items[] = { ITEM_LOGOS, ITEM_LAUNCHER, ITEM_MULTI, ITEM_ASSIGN, ITEM_RUMBLE, ITEM_BACK };
 /* Cheats: changes to what the game allows, none of them saved into the
  * game's own save (src/guest/unlocks.c). */
 static const int cheats_items[] = { ITEM_CHARS, ITEM_LEVELS, ITEM_BACK };
@@ -423,6 +422,7 @@ static void change(int dir)
         }
         break;
     case ITEM_LAUNCHER: s->skip_launcher = !s->skip_launcher; break;
+    case ITEM_RUMBLE: s->vibration = SDL_clamp(s->vibration + 25 * dir, 0, 100); break;
     case ITEM_VSYNC:  s->vsync = (s->vsync + (dir < 0 ? 2 : 1)) % 3; break;
     case ITEM_RATE:   s->fps30 = !s->fps30; break;
     case ITEM_TOUCH:  s->touch_buttons = (s->touch_buttons + LOONS_TOUCH_COUNT + dir) % LOONS_TOUCH_COUNT; break;
@@ -1039,6 +1039,7 @@ static float value_of(int item, char *v, size_t n)
     case ITEM_PIC_SAT:      snprintf(v, n, "%d%%", s->pic_saturation); return s->pic_saturation / 200.0f;
     case ITEM_CHARS:  snprintf(v, n, "%s", s->unlock_characters ? "On" : "Off"); break;
     case ITEM_LEVELS: snprintf(v, n, "%s", s->unlock_levels ? "On" : "Off"); break;
+    case ITEM_RUMBLE: if (s->vibration) snprintf(v, n, "%d%%", s->vibration); else snprintf(v, n, "Off"); break;
     case ITEM_LOGOS:  snprintf(v, n, "%s", s->skip_logos ? "On" : "Off"); break;
     case ITEM_LAUNCHER: snprintf(v, n, "%s", s->skip_launcher ? "On" : "Off"); break;
     case ITEM_MULTI:  snprintf(v, n, "%s", s->local_multiplayer ? "On" : "Off"); break;
@@ -1123,6 +1124,7 @@ static const char *label_of(int item)
     case ITEM_PIC_RESET:    return "Reset picture";
     case ITEM_CHARS:  return "Unlock extras";
     case ITEM_LEVELS: return "Unlock levels";
+    case ITEM_RUMBLE: return "Vibration";
     case ITEM_LOGOS:  return "Skip logos";
     case ITEM_LAUNCHER: return "Skip launcher";
     case ITEM_MULTI:  return "Local multiplayer";
@@ -1185,7 +1187,8 @@ static const char *help_of(int item)
     case ITEM_PIC_RESET:    return "Back to the game's own picture.";
     case ITEM_CHARS:  return "Every special feature. Save kept.";
     case ITEM_LEVELS: return "Every level to choose. Save kept.";
-    case ITEM_LOGOS:  return "Skips the Eidos and Crystal Dynamics logos at boot.";
+    case ITEM_RUMBLE: return "Rumble strength; Off: none.";
+    case ITEM_LOGOS:  return "Straight to the intro at boot.";
     case ITEM_LAUNCHER: return "Start at once. Shift: launcher.";
     case ITEM_MULTI:  return "Off: every pad plays player 1.";
     case ITEM_ASSIGN: return "Each player presses. Left: auto.";

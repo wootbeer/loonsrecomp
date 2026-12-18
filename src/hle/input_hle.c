@@ -659,7 +659,8 @@ void sub_002805FB(void)
     if (port < 0)
         RETURN(8, ERROR_DEVICE_NOT_CONNECTED);
     if (fb) {
-        uint16_t lo = MEM16(fb + 66), hi = MEM16(fb + 68);
+        int pct = loons_settings_get()->vibration;
+        uint16_t lo = (uint16_t)(MEM16(fb + 66) * pct / 100), hi = (uint16_t)(MEM16(fb + 68) * pct / 100);
         for (int i = 0; i < port_npads[port]; i++)
             if (port_pads[port][i])
                 SDL_RumbleGamepad(port_pads[port][i], lo, hi, 1000);

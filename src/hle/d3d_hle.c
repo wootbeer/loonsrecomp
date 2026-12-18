@@ -2565,6 +2565,9 @@ static squeeze_t hud_squeeze_of(float x0, float x1, float y0, float y1)
         return q;
     }
     q.k = (4.0f / 3.0f) / loons_widescreen_ratio();
+    /* HUD Edges is Mad Dash's (its race gauge's corner group); Loons'
+     * menu does not offer it (its portraits that follow the characters
+     * would leave them), so its HUD stays laid out about the middle. */
     if (loons_settings_get()->hud_edges && !backdrop_frame && (race_now || race_last)) {
         /* The top-left group of a view on the screen's left edge (each
          * player's, split-screen) goes out to that edge: within a third of

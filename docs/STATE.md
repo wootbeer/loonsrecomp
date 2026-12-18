@@ -57,7 +57,9 @@ being opened.
   `d3d_hle.c`); frame interpolation in play only; cheats Unlock levels
   and Unlock extras (`src/guest/unlocks.c`: the answers where the game
   reads its progress, the save untouched; the level select shows every
-  level open, choosing one not yet tried).
+  level open, choosing one not yet tried); Vibration (0-100 %, the
+  game's own rumble); our own icon (`tools/make_icon.py`: a gold star in
+  a film ring). HUD Edges (Mad Dash's) is not offered.
 - `src/assets.c`: a game folder needs `default.xbe` and `StartUp` (the
   disc's layout, `docs/loons-facts.md`), and refuses a damaged extraction
   (warthog.bik not starting with "BIK").
@@ -77,9 +79,8 @@ being opened.
    interpolation blends in play (`loons_guest_in_level`: the camera
    recomputed last is a level's); LSFG untried (Windows only). To reach a level unattended: `LOONS_INPUT_SCRIPT`
    with Start at frames 300, 600, 900, then A every 150 frames.
-4. An app icon of our own (`tools/make_icon.py` still draws Mad Dash's paw
-   print), Android (`android/`, renamed only, never built for Loons; touch
-   labels are Orta's).
+4. Android (`android/`, renamed only, never built for Loons; touch labels
+   are Orta's).
 
 ## Testing
 

@@ -52,6 +52,7 @@ typedef struct loons_settings {
     int  touch_buttons;     /* Android: LOONS_TOUCH_*, when the on-screen controls show (src/android/) */
     int  touch_size;        /* Android: their size, 90-130 % (touch_controls.c) */
     int  touch_opacity;     /* Android: their opacity, 10-100 % */
+    int  vibration;         /* the game's rumble, 0-100 % (input_hle.c, XInputSetState) */
     char gpu_driver[64];    /* Android: a custom Vulkan driver's folder in gpu_drivers/, "" the
                                system's (src/android/android_gpu.c, from the next start) */
     bool depth_reversed;    /* depth stored as 1 - z (renderer.c, read at start) */

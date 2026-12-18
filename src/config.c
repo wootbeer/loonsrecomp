@@ -26,7 +26,7 @@ char loons_log_file[LOONS_PATH_MAX];
 static loons_settings settings = { .render_scale2 = 2, .msaa = 1, .aspect = LOONS_ASPECT_4_3, .fit = LOONS_FIT_BARS,
                                   .master_volume = 100, .gpu_vertex = true, .gpu_fixed = true,
                                   .lsfg_multiplier = 1, .anisotropy = 1, .mouse_aim = true, .mouse_speed = 100,
-                                  .skip_logos = true, .touch_size = 100, .touch_opacity = 30, .hrtf = true, .depth_reversed = LOONS_DEPTH_REVERSED_DEFAULT, .pic_contrast = 100,
+                                  .skip_logos = true, .touch_size = 100, .touch_opacity = 30, .vibration = 100, .hrtf = true, .depth_reversed = LOONS_DEPTH_REVERSED_DEFAULT, .pic_contrast = 100,
                                   .pic_gamma = 100, .pic_saturation = 100 };
 
 loons_settings *loons_settings_get(void)
@@ -190,7 +190,7 @@ static bool load_setting(loons_config *cfg, const char *line, const char *value)
             if (strcmp(value, "stretch") == 0)     /* a file from before the fit setting */
                 settings.fit = LOONS_FIT_STRETCH;
         } else if (strcmp(line, "hud_edges") == 0)
-            settings.hud_edges = SDL_atoi(value) != 0;
+            settings.hud_edges = false;     /* Mad Dash's; not offered for Loons (d3d_hle.c) */
         else if (strcmp(line, "movie_fit") == 0)
             settings.movie_fit = strcmp(value, "stretch") == 0    ? LOONS_MOVIE_STRETCH
                                : strcmp(value, "zoom") == 0       ? LOONS_MOVIE_ZOOM
@@ -259,6 +259,8 @@ static bool load_setting(loons_config *cfg, const char *line, const char *value)
             settings.touch_size = clamp_int(SDL_atoi(value), 90, 130);
         else if (strcmp(line, "touch_opacity") == 0)
             settings.touch_opacity = clamp_int(SDL_atoi(value), 10, 100);
+        else if (strcmp(line, "vibration") == 0)
+            settings.vibration = clamp_int(SDL_atoi(value), 0, 100);
         else if (strcmp(line, "gpu_driver") == 0)
             SDL_strlcpy(settings.gpu_driver, value, sizeof settings.gpu_driver);
         else if (strcmp(line, "depth_reversed") == 0)
@@ -326,6 +328,7 @@ static int config_text(const loons_config *cfg, char *text, size_t cap)
                  "touch_buttons=%s\n"
                  "touch_size=%d\n"
                  "touch_opacity=%d\n"
+                 "vibration=%d\n"
                  "gpu_driver=%s\n"
                  "depth_reversed=%d\n"
                  "picture_crt=%d\n"
@@ -352,7 +355,7 @@ static int config_text(const loons_config *cfg, char *text, size_t cap)
                  settings.win_x, settings.win_y, settings.win_w, settings.win_h, settings.win_maximized,
                  settings.mouse_aim, settings.mouse_speed, settings.unlock_characters, settings.unlock_levels, settings.skip_logos, settings.skip_launcher, settings.local_multiplayer,
                  settings.touch_buttons == LOONS_TOUCH_ALWAYS ? "always" : settings.touch_buttons == LOONS_TOUCH_OFF ? "off" : "auto",
-                 settings.touch_size, settings.touch_opacity, settings.gpu_driver, settings.depth_reversed,
+                 settings.touch_size, settings.touch_opacity, settings.vibration, settings.gpu_driver, settings.depth_reversed,
                  settings.picture_crt, settings.pic_brightness, settings.pic_contrast, settings.pic_gamma,
                  settings.pic_saturation, settings.audio_out == LOONS_AUDIO_HEADPHONES ? "headphones"
                  : settings.audio_out == LOONS_AUDIO_SURROUND ? "surround" : "speakers",
