@@ -1121,7 +1121,7 @@ static const char *label_of(int item)
     case ITEM_PIC_GAMMA:    return "Gamma";
     case ITEM_PIC_SAT:      return "Saturation";
     case ITEM_PIC_RESET:    return "Reset picture";
-    case ITEM_CHARS:  return "Unlock characters";
+    case ITEM_CHARS:  return "Unlock extras";
     case ITEM_LEVELS: return "Unlock levels";
     case ITEM_LOGOS:  return "Skip logos";
     case ITEM_LAUNCHER: return "Skip launcher";
@@ -1183,7 +1183,7 @@ static const char *help_of(int item)
     case ITEM_PIC_GAMMA:    return "Above 1 lifts the midtones.";
     case ITEM_PIC_SAT:      return "How strong the colors are.";
     case ITEM_PIC_RESET:    return "Back to the game's own picture.";
-    case ITEM_CHARS:  return "All 15 in versus. Save kept.";
+    case ITEM_CHARS:  return "Every special feature. Save kept.";
     case ITEM_LEVELS: return "Every level to choose. Save kept.";
     case ITEM_LOGOS:  return "Skips the Eidos and Crystal Dynamics logos at boot.";
     case ITEM_LAUNCHER: return "Start at once. Shift: launcher.";
@@ -1251,7 +1251,7 @@ static const char *help_of(int item)
     case ITEM_GO_GAMEPLAY: return "Logos, launcher, players.";
     case ITEM_GO_ADVANCED: return "Frame generation and more.";
     case ITEM_GO_TOUCH:    return "On-screen buttons: when, size.";
-    case ITEM_GO_CHEATS:   return "Unlock characters and levels.";
+    case ITEM_GO_CHEATS:   return "Unlock levels and extras.";
     }
     return "";
 }

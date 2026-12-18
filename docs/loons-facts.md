@@ -127,3 +127,17 @@ the WMA decoder stay recompiled.
   size) and 0x001B25DB (aspect 1.57), are views drawn into textures.
 - The title screen and the movies are whole-screen opaque textured 2D
   quads; the menus a whole-screen movie behind 3D.
+
+## Progress (unlocks)
+
+- The profile, 0x3A4 bytes at 0x002F5CF0, is what savegame.dat keeps
+  (three copies after a 0x18-byte signed header). Saving copies it into
+  the slot buffer (0x000676A0) and writes it (0x001BC1D0).
+- Its progress object at 0x002F5F38: +0x00 a byte per level open (five
+  at first; finishing level n opens 5 + n, 0x00066E00), +0x10 per group
+  of levels open (7; read by 0x00066E70), +0x17 per group finished,
+  +0x1E per level finished, +0x28 per special feature unlocked (7; read
+  by 0x00066F00), +0x38 rewards, ten dwords per group (-1: none; counts
+  per group 3, 8, 9, 10, 10, 10, 10 at 0x0028C4CC). Reset 0x00066D50.
+- The level select reads the level bytes inline in 0x00085160 (the
+  poster list) and 0x00085D80 (its input).
