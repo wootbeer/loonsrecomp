@@ -74,8 +74,9 @@ being opened.
    events and callbacks are recorded, not signalled; Doppler, cones,
    obstruction and occlusion not done).
 3. The other extras: local multiplayer (the input layer maps pads to
-   ports as in Mad Dash; Loons' 4up mode, on the 1up/4up reel after
-   Arcade, not yet tried), sound packs or reverb as fits. Frame
+   ports as in Mad Dash, and the game opens all four; Loons' 4up mode, on
+   the 1up/4up reel after Arcade, not yet played: scripted menu presses
+   drift, the menus' timing varies run to run), sound packs or reverb as fits. Frame
    interpolation blends in play (`loons_guest_in_level`: the camera
    recomputed last is a level's); LSFG untried (Windows only). To reach a level unattended: `LOONS_INPUT_SCRIPT`
    with Start at frames 300, 600, 900, then A every 150 frames.
