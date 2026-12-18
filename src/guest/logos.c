@@ -1,23 +1,28 @@
 /*
  * Skip logos (skip_logos in loonsrecomp.ini, the menu's Gameplay page).
  *
- * At boot the game plays a list of movies through 0x000A49F0: for each name
- * it formats "d:\media\gogames\gac\movies\%s", opens it with Bink and plays
- * it to the end or to a press, then returns when the list is done. The list
- * is Eidos.bik, then CD_Logo.bik. While one of those two plays,
- * src/hle/input_hle.c presses A on the first controller, the press that
- * skips a logo on the console, so the game's own skip runs. The presses
- * stop when the list returns, or when another movie of the list opens (the
- * intro is left to play).
+ * At boot the game steps through its movies in a state machine run every
+ * frame (0x00069240, this +0x290 the step): video\infogrames.bik,
+ * video\wb.bik, video\warthog.bik (the logos, names at 0x0028C9D8,
+ * 0x0028C9C8, 0x0028C9B4), then the intro in the console's language
+ * (video\intro E.bik and the others). Each frame it asks the movie whether
+ * it is still playing (0x001BDED0, thiscall, from 0x00069580) and, once it
+ * is not, closes it and goes on to the next step. A press does not skip
+ * these logos on the console (its pad poll, 0x000685F0, plays no part).
+ *
+ * With the setting on, a logo answers "finished" at that one call site, so
+ * the game closes it on its first frame and goes on by its own path. The
+ * intro, and every other movie, plays as before.
  */
 
 #include "recomp_types.h"
+#include "config.h"
+#include "gfx/renderer.h"
 #include "guest/guest.h"
 
 #include <SDL3/SDL.h>
 
-static bool in_movies;      /* inside 0x000A49F0 */
-static bool logo_open;      /* the last movie opened is a logo */
+static bool logo_open;      /* the last movie opened is a boot logo */
 
 static bool path_ends(const char *s, const char *end)
 {
@@ -28,23 +33,24 @@ static bool path_ends(const char *s, const char *end)
 /* Every file the game opens (guest.c's path hook). */
 void loons_guest_note_movie(const char *xbox_path)
 {
-    if (path_ends(xbox_path, ".bik"))
-        logo_open = path_ends(xbox_path, "\\movies\\eidos.bik") || path_ends(xbox_path, "\\movies\\cd_logo.bik");
+    if (!path_ends(xbox_path, ".bik"))
+        return;
+    SDL_Log("movie: %s at frame %llu, %.1f s", xbox_path, (unsigned long long)loons_gfx_frame_count(),
+            SDL_GetTicks() / 1000.0);
+    logo_open = path_ends(xbox_path, "\\video\\infogrames.bik") || path_ends(xbox_path, "\\video\\wb.bik") ||
+                path_ends(xbox_path, "\\video\\warthog.bik");
 }
 
-bool loons_guest_logos_playing(void)
+/* The movie's "still playing?" (this in ecx; returns non-zero while it
+ * plays, `ret`). */
+extern void sub_001BDED0_gen(void);
+void sub_001BDED0(void)
 {
-    return in_movies && logo_open;
+    if (logo_open && MEM32(g_esp) == 0x00069585u && loons_settings_get()->skip_logos) {
+        logo_open = false;
+        g_eax = 0;
+        g_esp += 4;
+        return;
+    }
+    sub_001BDED0_gen();
 }
-
-/* The boot movies' player (the list at 0x0030994C, its count at 0x00309944) */
-#if LOONS_PARKED /* Loons: re-find in Loons (XDK 4531); Mad Dash address */
-extern void sub_000A49F0_gen(void);
-void sub_000A49F0(void)
-{
-    in_movies = true;
-    sub_000A49F0_gen();
-    in_movies = false;
-    logo_open = false;
-}
-#endif

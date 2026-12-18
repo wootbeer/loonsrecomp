@@ -307,25 +307,6 @@ static void apply_script(int port, pad_state *s)
     }
 }
 
-/* Skip logos: while the Eidos and Crystal Dynamics logos play
- * (src/guest/logos.c), the first controller presses A for 4 frames in
- * every 8, the press that skips a logo on the console (the game looks for
- * a new press). Up to 20 s at most. */
-static void skip_logos(pad_state *s)
-{
-    static uint64_t since;
-    uint64_t now = loons_gfx_frame_count();
-
-    if (!loons_settings_get()->skip_logos || !loons_guest_logos_playing()) {
-        since = 0;
-        return;
-    }
-    if (!since)
-        since = now;
-    if (now - since < 20 * 60 && (now / 4) % 2 == 0)
-        s->analog[AB_A] = 255;
-}
-
 /* The script's menu keys (k...), timed in milliseconds from the script's
  * start: the menu holds the game, and its frames, while it is open. Main
  * thread, once a shown frame (renderer.c). With LOONS_SCREENSHOT, the menu's
@@ -477,7 +458,6 @@ static void read_port(int port, pad_state *s)
         loons_touch_add(&s->buttons, s->analog, s->thumb);
 #endif
         apply_script(0, s);
-        skip_logos(s);
     } else
         apply_script(port, s);
     {   /* The options overlay keeps the game's input while it is open. */
