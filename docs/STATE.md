@@ -49,8 +49,12 @@ being opened.
   in Loons), DrawVerticesUP with a vertex program (logged, not drawn), the
   call-trace hooks (`d3d_calltrace.c`, regenerate with
   `tools/gen_d3d_calltrace.py --symbols build/xdk_symbols.txt`), and Mad
-  Dash's game hooks (`stream_wait.c`, `widescreen.c`, `unlocks.c`,
-  `logos.c`, `bink_diff.c`, the text hooks in `d3d_hle.c`).
+  Dash's game hooks (`stream_wait.c`, `unlocks.c`, `bink_diff.c`, the
+  text hooks in `d3d_hle.c`).
+- Extras done: skip logos (`src/guest/logos.c`), widescreen 16:9 and 21:9
+  Hor+ (`src/guest/widescreen.c`: the camera recompute and its projection;
+  the HUD squeezed back, whole-screen pictures pillarboxed in
+  `d3d_hle.c`).
 - `src/assets.c`: a game folder needs `default.xbe` and `StartUp` (the
   disc's layout, `docs/loons-facts.md`), and refuses a damaged extraction
   (warthog.bik not starting with "BIK").
@@ -64,10 +68,11 @@ being opened.
    targets: SetRenderTarget is not hooked) and sound (stream completion
    events and callbacks are recorded, not signalled; Doppler, cones,
    obstruction and occlusion not done).
-3. Then the extras, as Orta Recomp and Mad Dash Recomp have them:
-   widescreen, frame interpolation, local multiplayer (4 players; the game's
-   own split-screen/multiplayer to be learned), cheats, skip logos, sound
-   packs or reverb as fits.
+3. The other extras, as Orta Recomp and Mad Dash Recomp have them: frame
+   interpolation (its "race" test is Mad Dash's), local multiplayer (4
+   players; the game's own split-screen to be learned), cheats, sound packs
+   or reverb as fits. To reach a level unattended: `LOONS_INPUT_SCRIPT`
+   with Start at frames 300, 600, 900, then A every 150 frames.
 4. An app icon of our own (`tools/make_icon.py` still draws Mad Dash's paw
    print), Android (`android/`, renamed only, never built for Loons; touch
    labels are Orta's).

@@ -1169,7 +1169,7 @@ static const char *help_of(int item)
     case ITEM_MSAA:   return "Smoother edges. MSAA is best.";
     case ITEM_ANISO:  return "Anisotropic: sharper far away.";
     case ITEM_ASPECT:
-        return loons_widescreen_needs_restart() ? "Takes effect at the next race." : "Wider shows more to the sides.";
+        return loons_widescreen_needs_restart() ? "Takes effect in the next level." : "Wider shows more to the sides.";
     case ITEM_FIT:    return "Bars, stretched or zoomed.";
     case ITEM_HUD:    return "Wide: race gauge in the corner.";
     case ITEM_SOFT:   return "A slight TV-like blur.";

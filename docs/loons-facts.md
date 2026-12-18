@@ -109,3 +109,21 @@ distance 1, max 4000, a one-point rolloff curve of 0) and the music and
 speech streams; the game's fades (0x001AA180) can send volumes above 0 dB,
 which the APU takes as silence. XWaveFileCreateMediaObject 0x0024823D and
 the WMA decoder stay recompiled.
+
+## Camera
+
+- Recompute 0x001ABF30 (thiscall): viewport ints +0..+0xC (x0 y0 x1 y1),
+  width +0x10, height +0x14, mode +0x18 (1: height from the width at the
+  viewport's shape; 2: the reverse), near +0x1C, far +0x24. It sets the
+  centre +0x110/+0x114, pixels per unit +0x118/+0x11C (viewport size *
+  near / size), 2*near/size +0x144/+0x148, half the viewport +0x14C/+0x150,
+  and the projection +0x48 with 0x001BAE90 (cdecl: out, fov, aspect =
+  viewport height / width, near, far; m[0] = aspect*cot(fov/2), m[5] =
+  cot(fov/2)), called from 0x001AC09E, then hands it on (0x001ACB80).
+- Front end: one camera, width 400, height 300, near 10. In a level: width
+  about 12.5, near 10 (a vertical field of view of about 50 degrees). Two
+  recomputes a frame.
+- 0x001BAE90's other callers, 0x000EDEBA (the aspect from a texture's
+  size) and 0x001B25DB (aspect 1.57), are views drawn into textures.
+- The title screen and the movies are whole-screen opaque textured 2D
+  quads; the menus a whole-screen movie behind 3D.

@@ -2549,10 +2549,16 @@ static squeeze_t hud_squeeze_of(float x0, float x1, float y0, float y1)
         return q;
     target_size(&rtw, &rth);
     if (lo <= 1.0f && hi >= (float)rtw - 2.0f) {
+        bool full = top <= 1.0f && bot >= (float)rth - 2.0f;
         /* Not one through the stencil: the quad that darkens the
          * stencil shadows covers every race frame. */
-        if (top <= 1.0f && bot >= (float)rth - 2.0f && !RS(RS_STENCILENABLE))
+        if (full && !RS(RS_STENCILENABLE))
             backdrop_frame = true;
+        /* A whole-screen picture drawn opaque (Loons' title, its movies)
+         * keeps its 4:3 shape, in the middle; a fade (blended) still
+         * covers the screen. */
+        if (full && st.tex[0] && !RS(RS_ALPHABLENDENABLE))
+            q.k = (4.0f / 3.0f) / loons_widescreen_ratio();
         return q;
     }
     q.k = (4.0f / 3.0f) / loons_widescreen_ratio();

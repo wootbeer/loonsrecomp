@@ -1,20 +1,26 @@
 /*
- * Widescreen for Mad Dash Racing.
+ * Widescreen for Loons: The Fight for Fame.
  *
- * The game has no 16:9 mode of its own: it never asks the console for its
- * video flags (its only ExQueryNonVolatileSetting calls read the misc flags
- * and the time zone). Its views come from one camera object, built by
- * 0x000D4000 (thiscall: field of view, aspect, near, far; `ret 0x10`;
- * vtable 0x002A8F88), with 4/3 (0x3FAAAAAB) for the aspect at its callers
- * (0x00119B58, 0x00188023, 0x00188153). The camera keeps it at +0x58 (field
- * of view +0x54, near +0x5C, far +0x60).
+ * The game has no 16:9 mode of its own. Its 3D views come from one camera
+ * class whose recompute, 0x001ABF30 (thiscall), works from the viewport
+ * (ints +0, +4, +8, +0xC: x0, y0, x1, y1), near +0x1C, far +0x24 and a
+ * mode +0x18 (1: the width +0x10 given, the height +0x14 made from it at
+ * the viewport's shape; 2: the other way). It builds the projection at
+ * +0x48 with 0x001BAE90 (out, fov, aspect, near, far; cdecl; m[0] =
+ * aspect * cot(fov/2), m[5] = cot(fov/2)), the aspect being the viewport's
+ * height over its width, from 0x001AC09E, and hands it on (0x001ACB80). It
+ * also keeps the pixels per unit across, +0x118 (viewport width * near /
+ * width), and 2 * near / width, +0x144, for its own screen work.
  *
- * With the Aspect setting at 16:9 or 21:9, a camera made from then on gets
- * that aspect instead: the game renders its 640x480 frame anamorphic and
- * the window pass shows it at that shape (renderer.c, loons_widescreen_ratio).
- * Its culling works from the same camera, so what is now in view is drawn.
- * The setting takes effect with the next camera the game makes (the next
- * level or menu); until then the picture keeps the shape it was made for.
+ * With the Aspect setting at 16:9 or 21:9 the game still renders its
+ * 640x480 frame, which the window pass shows at that shape (renderer.c,
+ * loons_widescreen_ratio): each recompute's aspect, +0x118 and +0x144 are
+ * scaled by 4:3 over the ratio, so the view keeps its height and sees more
+ * at the sides (Hor+). The inputs are left as they are, so recomputes do
+ * not add up, and the change shows from the next recompute (each frame in
+ * a level). The other projections (0x000EDEBA, 0x001B25DB: views drawn
+ * into textures) keep their shapes. The 2D is squeezed back to its own
+ * proportions by d3d_hle.c (hud_squeeze_of).
  */
 
 #include <SDL3/SDL.h>
@@ -23,81 +29,68 @@
 #include "recomp_types.h"
 #include "config.h"
 
-#define CAMERA_ASPECT 0x58u
+#define CAM_PIX_X   0x118u   /* viewport width * near / width */
+#define CAM_SCALE_X 0x144u   /* 2 * near / width */
+#define RECOMPUTE_BUILD_RET 0x001AC0A3u   /* after 0x001AC09E: call 0x001BAE90 */
 
-static int made_for = LOONS_ASPECT_4_3;   /* the aspect of the cameras made last */
+static int made_for = LOONS_ASPECT_4_3;   /* the aspect of the last recompute (logged) */
+static bool built;                        /* this recompute built its projection */
 
 static float ratio_of(int aspect)
 {
     return aspect == LOONS_ASPECT_21_9 ? 64.0f / 27.0f : aspect == LOONS_ASPECT_16_9 ? 16.0f / 9.0f : 4.0f / 3.0f;
 }
 
+/* The window's shape follows the setting at once: the 2D (the title, the
+ * menus) has no camera, and a view's next recompute is at most a frame
+ * away. */
 bool loons_widescreen_active(void)
 {
-    return made_for != LOONS_ASPECT_4_3;
+    return loons_settings_get()->aspect != LOONS_ASPECT_4_3;
 }
 
 float loons_widescreen_ratio(void)
 {
-    return ratio_of(made_for);
+    return ratio_of(loons_settings_get()->aspect);
 }
 
 bool loons_widescreen_needs_restart(void)
 {
-    return made_for != loons_settings_get()->aspect;
+    return false;   /* each recompute takes the setting as it is */
 }
 
-/* LOONS_WIDE_SKIP=addr[,addr...]: cameras made from these return addresses
- * keep 4:3 (finding which camera a stretched effect comes from). */
-static bool skipped(uint32_t ret)
+/* The projection builder: from the camera's recompute, the aspect scaled. */
+extern void sub_001BAE90_gen(void);
+void sub_001BAE90(void)
 {
-    const char *e = SDL_getenv("LOONS_WIDE_SKIP");
-    while (e && *e) {
-        char *end;
-        unsigned long a = SDL_strtoul(e, &end, 16);
-        if (end == e)
-            break;
-        if ((uint32_t)a == ret)
-            return true;
-        e = *end ? end + 1 : end;
-    }
-    return false;
-}
-
-/* The camera's constructor (this in ecx; field of view, aspect, near, far):
- * a camera made for 4:3 gets the setting's aspect. Each caller's first
- * camera is logged (its return address, for LOONS_WIDE_SKIP). */
-#if LOONS_PARKED /* Loons: re-find in Loons (XDK 4531); Mad Dash address */
-extern void sub_000D4000_gen(void);
-void sub_000D4000(void)
-{
-    static uint32_t seen[16];
-    static int nseen;
-    uint32_t cam = g_ecx, ret = MEM32(g_esp);
-    float fov, asked, nearz, farz;
     int want = loons_settings_get()->aspect;
-    bool widen, logged = false;
 
-    memcpy(&fov, (const void *)XBOX_PTR(g_esp + 4), 4);
-    memcpy(&asked, (const void *)XBOX_PTR(g_esp + 8), 4);
-    memcpy(&nearz, (const void *)XBOX_PTR(g_esp + 12), 4);
-    memcpy(&farz, (const void *)XBOX_PTR(g_esp + 16), 4);
-    sub_000D4000_gen();
-    widen = asked > 1.33f && asked < 1.34f && want != LOONS_ASPECT_4_3 && !skipped(ret);
-    for (int i = 0; i < nseen; i++)
-        logged |= seen[i] == ret;
-    if (!logged && nseen < 16) {
-        seen[nseen++] = ret;
-        SDL_Log("widescreen: camera from %08X: fov %g aspect %g near %g far %g%s", ret, fov, asked, nearz, farz,
-                widen ? " -> widened" : "");
+    if (MEM32(g_esp) == RECOMPUTE_BUILD_RET) {
+        built = true;
+        if (want != LOONS_ASPECT_4_3)
+            MEMF(g_esp + 12) = MEMF(g_esp + 12) * (4.0f / 3.0f) / ratio_of(want);
     }
-    if (widen) {
-        MEMF(cam + CAMERA_ASPECT) = ratio_of(want);
-        if (made_for != want)
-            SDL_Log("widescreen: cameras made at %s", want == LOONS_ASPECT_21_9 ? "21:9" : "16:9");
-    } else if (want == LOONS_ASPECT_4_3 && made_for != want) {
-        SDL_Log("widescreen: cameras made at 4:3");
+    sub_001BAE90_gen();
+}
+
+/* The camera's recompute: its screen scales across follow the projection. */
+extern void sub_001ABF30_gen(void);
+void sub_001ABF30(void)
+{
+    uint32_t cam = g_ecx;
+    int want = loons_settings_get()->aspect;
+
+    built = false;
+    sub_001ABF30_gen();
+    if (!built)
+        return;
+    if (want != LOONS_ASPECT_4_3) {
+        float k = (4.0f / 3.0f) / ratio_of(want);
+        MEMF(cam + CAM_PIX_X) = MEMF(cam + CAM_PIX_X) * k;
+        MEMF(cam + CAM_SCALE_X) = MEMF(cam + CAM_SCALE_X) * k;
     }
+    if (made_for != want)
+        SDL_Log("widescreen: views at %s", want == LOONS_ASPECT_21_9 ? "21:9" : want == LOONS_ASPECT_16_9 ? "16:9" : "4:3");
     made_for = want;
 }
-#endif
+
