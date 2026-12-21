@@ -25,7 +25,9 @@ The same set as our other Xbox ports (Orta Recomp, Mad Dash Recomp):
 - Local multiplayer for up to 4 players, with each controller assigned to
   a player
 - Controllers with vibration, keyboard and mouse, every button rebindable
-- 3D positional sound, the game's reverb, a master volume
+- Sound as the Xbox makes it: 3D positional sound with Doppler and HRTF,
+  the reverb and crosstalk run from the game's own DSP image; stereo,
+  mono, headphones or 5.1; a master volume
 - Cheats and extras, skip the boot logos, an FPS counter, fullscreen
   (Alt+Enter), portable by default, every setting on the command line
 - Easy setup: point the launcher at your disc image or game folder

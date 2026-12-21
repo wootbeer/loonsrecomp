@@ -70,7 +70,7 @@ typedef struct loons_settings {
 
 /* 21:9 is the game's widescreen mode made wider (2.37:1, 64:27). */
 enum { LOONS_ASPECT_4_3, LOONS_ASPECT_16_9, LOONS_ASPECT_21_9, LOONS_ASPECT_COUNT };
-enum { LOONS_AUDIO_STEREO, LOONS_AUDIO_HEADPHONES, LOONS_AUDIO_SURROUND, LOONS_AUDIO_COUNT };
+enum { LOONS_AUDIO_STEREO, LOONS_AUDIO_MONO, LOONS_AUDIO_HEADPHONES, LOONS_AUDIO_SURROUND, LOONS_AUDIO_COUNT };
 /* Android's on-screen controls: hidden while a gamepad is connected, always shown, or never. */
 enum { LOONS_TOUCH_AUTO, LOONS_TOUCH_ALWAYS, LOONS_TOUCH_OFF, LOONS_TOUCH_COUNT };
 /* The whole picture with bars; stretched to the window; zoomed to fill it,

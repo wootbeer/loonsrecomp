@@ -104,7 +104,7 @@ IDirectSoundStream_* and CDirectSoundStream_* methods in
 (`this` is passed less 8, as the C wrappers do): IDirectSound_Release
 0x0024708D, GetCaps 0x00247FE0, DownloadEffectsImage 0x00247FFC,
 GetEffectData 0x00248023, SetEffectData 0x0024804A,
-CommitDeferredSettings 0x00248074, SetMixBinHeadroom 0x0024808C,
+CommitDeferredSettings 0x00248074, GetOutputLevels 0x0024808C (`ret 0xc`; once named SetMixBinHeadroom),
 EnableHeadphones 0x00248E88, SynchPlayback 0x00248EA4, SetDistanceFactor
 0x00249870, SetDopplerFactor 0x00249894, SetOrientation 0x002498B8,
 SetPosition 0x00249902, SetVelocity 0x00249937, SetI3DL2Listener
@@ -119,6 +119,29 @@ distance 1, max 4000, a one-point rolloff curve of 0) and the music and
 speech streams; the game's fades (0x001AA180) can send volumes above 0 dB,
 which the APU takes as silence. XWaveFileCreateMediaObject 0x0024823D and
 the WMA decoder stay recompiled.
+
+The sound path as the console has it (checked offline, not by ear):
+- The DSP image, StartUp/SFX/xaudiodsp.bin, holds 4 effects: 0 sends FL
+  and FR to bins 16-17; 1 bin 29 to FL/FR; 2 the I3DL2 reverb (1211 code
+  words, 554 state, scratch 0x5CC60; dwI3DL2ReverbIndex, the image's first
+  word, is 2); 3 the crosstalk, bins 6-9 to FL FR BL BR. Our reverb runs
+  effect 2's state; against its code in tools/dsp56k_sim.py the impulse
+  response is within 1.7e-5 (error energy -32 dB), one frame later.
+- The crosstalk (effect 3): each corner straight through, less
+  c[n] = 0.924 c[n-1] + 0.0585 y_other[n-11] from its pair; our C matches
+  the DSP to 1e-6.
+- The I3DL2 conversion is the library's own, recompiled: 0x00250C70
+  (thiscall), from CommitDeferredSettings' 0x002482CB through 0x0024BF78;
+  0x00250784's second pass is gated by 0x0026512C, 0 and never written.
+- Default headroom 600 mB unless the flags have 0x82000 or 0x10
+  (0x00249573). SetMixBinVolumes changes only bins the voice feeds
+  (0x002473EC). Pitch 0x0024C882; Doppler 0x0024B2C9 with the speed of
+  sound 342 (0x00252928), as 4928's. Volumes: the library keeps lVolume
+  less headroom (0x0024752C) and writes -(volume + bin) * 64 / 100,
+  unsigned, at most 0xFFF (0x0024CE80).
+- The fold programs: mono loads Y 0-4 = 0.5, 0.7071, 0.5, 0.3536, 0.3536
+  (0x00384720 on), stereo 0.7071 twice (0x00384A28 on), as 3936 and 4134.
+- HRTF taps are 8-bit minifloats (sign 0x80, exponent bits 4-6), /2048.
 
 ## Camera
 

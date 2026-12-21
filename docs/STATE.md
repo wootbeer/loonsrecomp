@@ -40,9 +40,12 @@ being opened.
   DrawVerticesUP (the movies), SetPixelShaderConstant (the title screen),
   SetViewport clipped to the target (Loons asks for 0x80000000 square).
   `src/hle/dsound_hle.c`: DirectSound, from Orta Recomp's (4928 is laid
-  out as 4531) with Mad Dash's fixes; every entry point the game and Bink
-  call, rolloff curves as the library applies them, volumes above 0 dB
-  silent as on the APU (`docs/loons-facts.md`). `src/hle/input_hle.c`:
+  out as 4531) with Mad Dash's, Orta's and GunValkyrie's Xbox-accurate
+  sound: the chip's resampler, gain curve and glides, the game's own DSP
+  image run for the reverb (effect 2) and crosstalk (effect 3), the I3DL2
+  conversion recompiled, Doppler, HRTF taps, default headroom; volumes
+  above 0 dB silent as on the APU (`docs/loons-facts.md`). Stereo, mono,
+  headphones or 5.1 out. `src/hle/input_hle.c`:
   XInitDevices, XGetDevices, XGetDeviceChanges,
   XInputOpen/Close/GetState, XInputGetCapabilities, XInputSetState.
 - Still parked: Begin/EndPushBuffer and LoadVertexShaderProgram (not seen
@@ -82,8 +85,8 @@ being opened.
    camera widens and the portraits stay in proportion; interpolation pairs
    the scene (the portraits, as in 1up, are not paired: shown as drawn).
    Local multiplayer is on by default (keyboard and the first pad player
-   1, the next pads players 2-4). Still to do: sound packs or reverb as
-   fits; LSFG untried (Windows only). To reach a level unattended:
+   1, the next pads players 2-4). Still to do: a listening test of the
+   new sound against a console; LSFG untried (Windows only). To reach a level unattended:
    `LOONS_INPUT_SCRIPT`
    with Start at frames 300, 600, 900, then A every 150 frames.
 4. Android (`android/README.md`): the release APK builds (arm64, with
