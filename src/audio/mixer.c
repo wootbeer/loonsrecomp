@@ -22,7 +22,7 @@
 #include <stdlib.h>
 #include <string.h>
 
-#define MAX_VOICES     512
+#define MAX_VOICES     1024    /* a voice costs nothing until it plays */
 #define BLOCK_FRAMES   256
 #define XADPCM_BLOCK   36      /* bytes per channel per block */
 #define MAX_PACKETS    64

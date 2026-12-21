@@ -88,7 +88,7 @@ static uint32_t the_dsound;
  * voice id (see "3D sound"). */
 #define DS3DMODE_HEADRELATIVE 1
 #define DS3DMODE_DISABLE      2
-#define MAX_3D                513     /* voice ids are 1..512 */
+#define MAX_3D                1025    /* voice ids are 1..1024 */
 
 static struct {
     float pos[3], front[3], top[3], rolloff;
@@ -1296,8 +1296,17 @@ void sub_002490D2(void) { set_i3dl2_source(); }    /* IDirectSoundStream_SetI3DL
 #define XMEDIAPACKET_STATUS_PENDING 0x8000000Au
 #define XMEDIAPACKET_STATUS_FLUSHED 0x80004004u
 #define XMO_STATUSF_ACCEPT_INPUT_DATA 0x00000001u
+#define DSSTREAMSTATUS_PLAYING  0x00010000u
+#define DSSTREAMSTATUS_PAUSED   0x00020000u
+#define DSSTREAMSTATUS_STARVED  0x00040000u
 
-#define MAX_STREAMS     32
+/* Loons makes a stream for every music cue of a level when it loads
+ * (Expectant, Tension, Pickup, Win, Loss, Hit, the jingles: 126 in the
+ * Draculoon level) and plays a few; with 32 the rest failed to load
+ * (E_OUTOFMEMORY from 0x001A82E0's CreateSoundStream) and the level was
+ * silent of music. The library has no such limit: a voice is the chip's
+ * only while it plays. */
+#define MAX_STREAMS     256
 #define STREAM_PACKETS  64
 
 typedef struct stream_packet {
@@ -1311,6 +1320,7 @@ typedef struct stream {
     uint32_t      callback, context;
     uint32_t      block_align;
     uint32_t      next;                 /* next packet slot */
+    bool          paused, started;      /* for GetStatus */
     stream_packet packets[STREAM_PACKETS];
 } stream;
 
@@ -1457,9 +1467,24 @@ void sub_00247C40(void)
 
     if (!s)
         RETURN(8, DSERR_INVALIDCALL);
-    if (ARG(1))
-        MEM32(ARG(1)) = (uint32_t)loons_voice_queued(s->voice) < s->max_packets
-                      ? XMO_STATUSF_ACCEPT_INPUT_DATA : 0;
+    if (ARG(1)) {
+        /* As 4531's 0x0024EEA3: input accepted while a packet is free;
+         * PLAYING while the voice has data and runs, else PAUSED, with
+         * STARVED once it ran dry. Loons hands a music cue's packet slots
+         * (shared, 0x0031A294) to the next cue only when PLAYING clears
+         * (0x001A8692): without it a finished packet of the old cue marked
+         * the new cue's as done, and its refills were refused. */
+        int queued = loons_voice_queued(s->voice);
+        uint32_t st = (uint32_t)queued < s->max_packets ? XMO_STATUSF_ACCEPT_INPUT_DATA : 0;
+
+        if (s->paused)
+            st |= DSSTREAMSTATUS_PAUSED;
+        else if (queued)
+            st |= DSSTREAMSTATUS_PLAYING;
+        else if (s->started)
+            st |= DSSTREAMSTATUS_PAUSED | DSSTREAMSTATUS_STARVED;
+        MEM32(ARG(1)) = st;
+    }
     RETURN(8, DS_OK);
 }
 
@@ -1474,8 +1499,11 @@ void sub_00247C91(void)
 
     if (!s || !in)
         RETURN(12, DSERR_INVALIDCALL);
-    if ((uint32_t)loons_voice_queued(s->voice) >= s->max_packets)
+    if ((uint32_t)loons_voice_queued(s->voice) >= s->max_packets) {
+        TRACE("stream 0x%08x Process refused: %d of %u packets queued", ARG(0),
+              loons_voice_queued(s->voice), s->max_packets);
         RETURN(12, DSERR_INVALIDCALL);
+    }
     slot = s->next++ % STREAM_PACKETS;
     p = &s->packets[slot];
     p->bytes = MEM32(in + 4);
@@ -1493,6 +1521,7 @@ void sub_00247C91(void)
             MEM32(p->status) = XMEDIAPACKET_STATUS_FLUSHED;
         RETURN(12, DSERR_INVALIDCALL);
     }
+    s->started = true;
     TRACE_POLL("stream 0x%08x Process 0x%08x, %u bytes", ARG(0), MEM32(in), p->bytes);
     RETURN(12, DS_OK);
 }
@@ -1508,8 +1537,10 @@ void sub_00247BA6(void)
 void sub_00247BF3(void)
 {
     stream *s = stream_of(ARG(0));
-    if (s)
+    if (s) {
         loons_voice_flush(s->voice);
+        s->started = false;
+    }
     RETURN(4, s ? DS_OK : DSERR_INVALIDCALL);
 }
 
@@ -1546,9 +1577,11 @@ void sub_0024820A(void)
  * Pausing keeps the queued packets and the position. */
 void sub_0024820F(void)
 {
-    int id = stream_voice(ARG(0));
-    if (id)
-        loons_voice_pause(id, ARG(1) != 0);
+    stream *s = stream_of(ARG(0));
+    if (s) {
+        loons_voice_pause(s->voice, ARG(1) != 0);
+        s->paused = ARG(1) != 0;
+    }
     TRACE("stream Pause 0x%08x %u", ARG(0), ARG(1));
     RETURN(8, DS_OK);
 }
@@ -1576,4 +1609,25 @@ void loons_dsound_reboot(void)
     listener.front[0] = 0.0f; listener.front[1] = 0.0f; listener.front[2] = 1.0f;
     listener.top[0] = 0.0f; listener.top[1] = 1.0f; listener.top[2] = 0.0f;
     listener.rolloff = 1.0f;
+}
+
+/* The game's music cue load (thiscall, 0x001A82E0: XWaveFileCreateMediaObject,
+ * CreateSoundStream, the shared packet buffers) and its HRESULT check
+ * (0x001A3E90, called with any failure), traced: how the level's silent
+ * music was found (MAX_STREAMS, GetStatus above). */
+extern void sub_001A82E0_gen(void);
+extern void sub_001A3E90_gen(void);
+void sub_001A82E0(void)
+{
+    uint32_t obj = g_ecx, arg = ARG(0), np = MEM32(obj + 0x90);
+    char name[96] = "";
+    for (int i = 0; np && i < 95 && MEM8(np + i); i++) name[i] = (char)MEM8(np + i), name[i + 1] = 0;
+    sub_001A82E0_gen();
+    TRACE("music load 0x%08x (%s) arg 0x%08x -> 0x%08x, active %u, stream 0x%08x",
+          obj, name, arg, g_eax, MEM8(obj + 0x40), MEM32(obj + 0x48));
+}
+void sub_001A3E90(void)
+{
+    TRACE("game error 0x%08x from 0x%08x", ARG(0), MEM32(g_esp));
+    sub_001A3E90_gen();
 }

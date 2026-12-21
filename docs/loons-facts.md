@@ -142,6 +142,15 @@ The sound path as the console has it (checked offline, not by ear):
 - The fold programs: mono loads Y 0-4 = 0.5, 0.7071, 0.5, 0.3536, 0.3536
   (0x00384720 on), stereo 0.7071 twice (0x00384A28 on), as 3936 and 4134.
 - HRTF taps are 8-bit minifloats (sign 0x80, exponent bits 4-6), /2048.
+- Level music: each cue (music\general\expectant 1-8, tension, pickup,
+  win, loss, hit; the level's jingles) is an object loaded at level start
+  by 0x001A82E0, each with its own ADPCM stereo stream (126 in Draculoon's
+  level), fed 0x4800-byte packets by 0x001A8080 from five shared slots of
+  three (buffers at [0x0031A2E4], statuses 0x0031A294, owners 0x0031A2D0).
+  The update (0x001A8630) gives a slot back when GetStatus' PLAYING
+  (0x10000) clears. 4531's GetStatus (0x0024EEA3): 1 while a packet is
+  free; PLAYING, or PAUSED (0x20000) with STARVED (0x40000) when dry.
+  Errors go through 0x001A3E90 (an HRESULT).
 
 ## Camera
 
