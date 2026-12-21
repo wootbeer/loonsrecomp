@@ -37,7 +37,8 @@ The same set as our other Xbox ports (Orta Recomp, Mad Dash Recomp):
 
 You need Loons: The Fight for Fame (USA), either:
 
-- a disc image (`.iso` / `.xiso`), or
+- a disc image (`.iso`, `.xiso`, or a compressed `.chd` made with
+  `chdman createdvd`), or
 - a folder with the extracted game (`default.xbe` and the rest of the disc).
 
 default.xbe SHA-256:
@@ -62,6 +63,8 @@ See [BUILDING.md](BUILDING.md).
   custom GPU drivers on Android
 - [glslang](https://github.com/KhronosGroup/glslang) (BSD and others, see
   its license): the game's vertex programs made into GPU shaders of their own
+- [libchdr](https://github.com/rtissera/libchdr) (BSD-3-Clause, with
+  LZMA SDK, miniz, Zstandard and dr_flac): CHD disc images
 - Built on our own Mad Dash Recomp, Orta Recomp and Concept of Love
 
 ## License
