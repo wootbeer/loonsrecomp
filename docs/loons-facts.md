@@ -170,6 +170,18 @@ The sound path as the console has it (checked offline, not by ear):
 - The title screen and the movies are whole-screen opaque textured 2D
   quads; the menus a whole-screen movie behind 3D.
 
+## Text
+
+- MDUniFont::RectDrawString is 0x00064BC0; it lays out a string and calls
+  0x001B7AE0 (thiscall), which reaches each font page's glyph run through
+  0x00061F10 and the page's vtable +0x28: 0x001B63F0.
+- 0x001B63F0 sets the texture and FVF 0x1C4 (XYZRHW, diffuse, specular,
+  one texture coordinate set) and then writes the vertices into the push
+  buffer itself: BeginPush (0x0020E9E0), SET_BEGIN_END 5 (triangles),
+  INLINE_ARRAY (0x40C01818: 48 dwords, six vertices), SET_BEGIN_END 0,
+  EndPush (0x0020EA00). No draw call is made, so the push buffer reader
+  draws the inline arrays it finds (`nv_inline`, d3d_hle.c).
+
 ## Progress (unlocks)
 
 - The profile, 0x3A4 bytes at 0x002F5CF0, is what savegame.dat keeps

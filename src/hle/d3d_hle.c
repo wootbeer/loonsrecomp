@@ -654,6 +654,34 @@ static void nv_method(uint32_t m, uint32_t v)
  * lost, bone matrices among it, and those vertices went to the world's
  * origin ("tethers" off the characters). Elsewhere (a buffer being
  * recorded), a jump or call ends the read, as before. */
+/* Vertices the game writes into the push buffer itself, between
+ * SET_BEGIN_END (0x17FC: the primitive, 0 to end) and INLINE_ARRAY
+ * (0x1818: the vertices as they are, in the current FVF's layout). Loons'
+ * text does: each glyph run (0x001B63F0, inside BeginPush/EndPush) is
+ * triangles of FVF 0x1C4 written that way, so no draw call ever came. */
+static uint32_t nv_begin_type, nv_inline_addr, nv_inline_words;
+static void nv_inline_draw(uint32_t type, uint32_t addr, uint32_t words);
+
+static void nv_inline(uint32_t m, uint32_t v, uint32_t addr, uint32_t n)
+{
+    if (m == 0x17FC) {
+        if (nv_inline_words)
+            nv_inline_draw(nv_begin_type, nv_inline_addr, nv_inline_words);
+        nv_begin_type = v;
+        nv_inline_addr = nv_inline_words = 0;
+        return;
+    }
+    if (!nv_begin_type)
+        return;
+    if (nv_inline_words && addr != nv_inline_addr + 4 * nv_inline_words) {
+        nv_inline_draw(nv_begin_type, nv_inline_addr, nv_inline_words);
+        nv_inline_words = 0;
+    }
+    if (!nv_inline_words)
+        nv_inline_addr = addr;
+    nv_inline_words += n;
+}
+
 static void pb_read_to(uint32_t cur)
 {
     uint32_t dev = MEM32(D3D_DEVICE_PTR), p, lo, hi, walked = 0;
@@ -690,6 +718,10 @@ static void pb_read_to(uint32_t cur)
         end = p + 4 * n;
         if ((cur >= p && end > cur) || (ring && end > hi))
             break;                          /* a method not finished yet */
+        if (m == 0x17FC && n)
+            nv_inline(m, MEM32(p), 0, 0);
+        else if (m == 0x1818 && n)
+            nv_inline(m, 0, p, n);
         for (uint32_t k = 0; k < n; k++)
             nv_method((h & 0x40000000u) ? m : m + 4 * k, MEM32(p + 4 * k));
         p = end;
@@ -3816,6 +3848,33 @@ void sub_00219160(void)
     g_esp += 4 + 16;
 }
 
+/* An inline array's vertices (nv_inline), drawn where they lie in the
+ * push buffer, with the FVF the library set for them. */
+static void nv_inline_draw(uint32_t type, uint32_t addr, uint32_t words)
+{
+    fvf_layout l;
+    uint32_t n;
+
+    draws_called++;
+    if (prog_selected || !layout_fvf(st.vshader, &l) || !l.size || l.size % 4) {
+        draws_dropped++;
+        return;
+    }
+    n = words / (l.size / 4);
+    if (n)
+        submit(type, addr, l.size, 0, n, sequential(n), n);
+}
+
+/* D3DDevice_EndPush(pPush): `ret 4`. Loons 0x0020EA00. What the game
+ * wrote between BeginPush and here is read now, under the state it was
+ * written with (an inline array is drawn by it). */
+extern void sub_0020EA00_gen(void);
+void sub_0020EA00(void)
+{
+    sub_0020EA00_gen();
+    pb_catch_up();
+}
+
 /* D3DDevice_DrawIndexedVertices(PrimitiveType, VertexCount, pIndexData):
  * `ret 0xc`; 16-bit indices into the arrays, which SetStateVB placed at
  * the base vertex SetIndices gave (the device at +0x1C). Loons
@@ -3871,6 +3930,7 @@ void loons_d3d_reboot(void)
     memset(psconst_set, 0, sizeof psconst_set);
     memset(latched_normal, 0, sizeof latched_normal);
     nv_staged = false;
+    nv_begin_type = nv_inline_addr = nv_inline_words = 0;
     imm.active = false;
     imm.n = 0;
     immp.n = 0;

@@ -18,5 +18,8 @@
 
 ### Fixed
 
+- **Text in the menus and the game**. All of it was missing: the game
+  writes its text's vertices straight into the GPU's command stream, and
+  those were never drawn.
 - **Music in the levels**. Each level's music cues failed to load, so
   levels had no music, only the menus.
