@@ -220,6 +220,7 @@ if(EXISTS "${LOONS_GEN_DIR}/recomp_dispatch.c")
         src/guest/crash_report.c
         src/guest/vsh.c
         src/audio/mixer.c
+        src/audio/spatial.c
         src/audio/reverb.c
         src/gfx/renderer.c
         src/gfx/overlay.c
@@ -229,7 +230,7 @@ if(EXISTS "${LOONS_GEN_DIR}/recomp_dispatch.c")
     target_link_libraries(loons_host PUBLIC xbox_kernel SDL3::SDL3-static)
     target_link_libraries(loons_recomp PUBLIC loons_host)
     if(WIN32)
-        target_link_libraries(loons_host PUBLIC dbghelp)
+        target_link_libraries(loons_host PUBLIC dbghelp ole32)
     endif()
     # glslang (external/glslang, pinned): the game's vertex programs made into
     # shaders of their own at run time (src/gfx/vsh_spec.c). The compiler

@@ -279,7 +279,8 @@ static bool load_setting(loons_config *cfg, const char *line, const char *value)
             settings.audio_out = strcmp(value, "headphones") == 0 ? LOONS_AUDIO_HEADPHONES
                                : strcmp(value, "mono") == 0 ? LOONS_AUDIO_MONO
                                : strcmp(value, "surround") == 0 ? LOONS_AUDIO_SURROUND
-                               : strcmp(value, "surround71") == 0 ? LOONS_AUDIO_SURROUND71 : LOONS_AUDIO_STEREO;
+                               : strcmp(value, "surround71") == 0 ? LOONS_AUDIO_SURROUND71
+                               : strcmp(value, "spatial") == 0 ? LOONS_AUDIO_SPATIAL : LOONS_AUDIO_STEREO;
         else if (strcmp(line, "audio_hrtf") == 0)
             settings.hrtf = SDL_atoi(value) != 0;
         else if (strcmp(line, "audio_night") == 0)
@@ -368,7 +369,8 @@ static int config_text(const loons_config *cfg, char *text, size_t cap)
                  settings.pic_saturation, settings.audio_out == LOONS_AUDIO_HEADPHONES ? "headphones"
                  : settings.audio_out == LOONS_AUDIO_MONO ? "mono"
                  : settings.audio_out == LOONS_AUDIO_SURROUND ? "surround"
-                 : settings.audio_out == LOONS_AUDIO_SURROUND71 ? "surround71" : "speakers",
+                 : settings.audio_out == LOONS_AUDIO_SURROUND71 ? "surround71"
+                 : settings.audio_out == LOONS_AUDIO_SPATIAL ? "spatial" : "speakers",
                  settings.hrtf, settings.audio_night == 2 ? "high" : settings.audio_night == 1 ? "low" : "off",
                  settings.audio_head);
     if (n < 0 || (size_t)n >= cap)

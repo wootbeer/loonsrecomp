@@ -14,6 +14,7 @@
  */
 
 #include "audio/mixer.h"
+#include "audio/spatial.h"
 #include "config.h"
 
 #include <SDL3/SDL.h>
@@ -1169,8 +1170,14 @@ static int SDLCALL pacer_main(void *unused)
 /* ── API ──────────────────────────────────────────────────────────────── */
 
 static SDL_Mutex *out_lock;         /* one change of output at a time */
+static bool spatial;                /* playing through Windows' spatial sound */
 
 int loons_mixer_channels(void) { return out_channels; }
+bool loons_mixer_spatial_on(void) { return spatial; }
+
+#ifdef _WIN32
+static void spatial_fill(float *buf, int frames) { fill(buf, frames, MAX_OUT); }
+#endif
 
 /* The device with as many channels as are mixed: 6 for 5.1, 8 for 7.1 (SDL
  * folds them down itself if the device has fewer), else 2. */
@@ -1206,6 +1213,17 @@ static void start_output(void)
 {
     int out = loons_settings_get()->audio_out;
 
+#ifdef _WIN32
+    if (out == LOONS_AUDIO_SPATIAL) {
+        set_channels(MAX_OUT);
+        spatial = loons_spatial_start(spatial_fill);
+        if (spatial) {
+            SDL_Log("audio: Windows' spatial sound, 48 kHz 7.1");
+            return;
+        }
+        SDL_Log("audio: spatial sound is off in Windows, or missing: stereo");
+    }
+#endif
     set_channels(out == LOONS_AUDIO_SURROUND ? 6 : out == LOONS_AUDIO_SURROUND71 ? 8 : 2);
     if (SDL_WasInit(SDL_INIT_AUDIO) || SDL_InitSubSystem(SDL_INIT_AUDIO))
         stream = open_output();
@@ -1218,6 +1236,11 @@ static void start_output(void)
 
 static void stop_output(void)
 {
+#ifdef _WIN32
+    if (spatial)
+        loons_spatial_stop();
+#endif
+    spatial = false;
     if (stream) {
         SDL_DestroyAudioStream(stream);
         stream = NULL;
@@ -1252,6 +1275,21 @@ void loons_mixer_apply_output(void)
     }
     playing_out = out;
     SDL_UnlockMutex(out_lock);
+}
+
+void loons_mixer_poll(void)
+{
+#ifdef _WIN32
+    if (spatial && loons_spatial_ended()) {
+        SDL_Log("audio: the spatial output ended (another device?), opening it again");
+        SDL_LockMutex(out_lock);
+        if (spatial) {
+            stop_output();
+            start_output();
+        }
+        SDL_UnlockMutex(out_lock);
+    }
+#endif
 }
 
 bool loons_mixer_init(void)

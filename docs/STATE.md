@@ -51,7 +51,8 @@ being opened.
   image run for the reverb (effect 2) and crosstalk (effect 3), the I3DL2
   conversion recompiled, Doppler, HRTF taps, default headroom; volumes
   above 0 dB silent as on the APU (`docs/loons-facts.md`). Stereo, mono,
-  headphones or 5.1 out. `src/hle/input_hle.c`:
+  headphones, 5.1, 7.1 or Windows' spatial sound (`src/audio/spatial.c`)
+  out; night mode, head size. `src/hle/input_hle.c`:
   XInitDevices, XGetDevices, XGetDeviceChanges,
   XInputOpen/Close/GetState, XInputGetCapabilities, XInputSetState.
 - Still parked: Begin/EndPushBuffer and LoadVertexShaderProgram (not seen
@@ -97,7 +98,8 @@ being opened.
    the scene (the portraits, as in 1up, are not paired: shown as drawn).
    Local multiplayer is on by default (keyboard and the first pad player
    1, the next pads players 2-4). Still to do: a listening test of the
-   new sound against a console; LSFG untried (Windows only). To reach a level unattended:
+   new sound against a console; 7.1 on real speakers; spatial sound and
+   LSFG untried (Windows only). To reach a level unattended:
    `LOONS_INPUT_SCRIPT`
    with Start at frames 300, 600, 900, then A every 150 frames.
 4. Android (`android/README.md`): the release APK builds (arm64, with

@@ -27,7 +27,7 @@ The same set as our other Xbox ports (Orta Recomp, Mad Dash Recomp):
 - Controllers with vibration, keyboard and mouse, every button rebindable
 - Sound as the Xbox makes it: 3D positional sound with Doppler and HRTF,
   the reverb and crosstalk run from the game's own DSP image; stereo,
-  mono, headphones, 5.1 or 7.1; a master volume and a night mode
+  mono, headphones, 5.1, 7.1 or Windows' spatial sound; a master volume and a night mode
 - Cheats and extras, skip the boot logos, an FPS counter, fullscreen
   (Alt+Enter), portable by default, every setting on the command line
 - Easy setup: point the launcher at your disc image or game folder

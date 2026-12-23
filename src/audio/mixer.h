@@ -66,11 +66,17 @@ bool loons_mixer_init(void);
 void loons_mixer_shutdown(void);
 /* Hold every voice (silence, no cursor moves) while the options overlay is open. */
 void loons_mixer_set_paused(bool on);
-/* The output setting changed (Stereo, Headphones, 5.1, 7.1): reopens the device
- * with two, six or eight channels as needed. */
+/* The output setting changed (Stereo, Headphones, 5.1, 7.1, Windows'
+ * spatial sound): reopens the device with two, six or eight channels as
+ * needed. */
 void loons_mixer_apply_output(void);
-/* The channels being mixed: 2, 6 (5.1) or 8 (7.1). */
+/* Every frame, on the game's thread: takes up another output when Windows'
+ * spatial sound has gone (its device went, or another became the default). */
+void loons_mixer_poll(void);
+/* The channels being mixed: 2, 6 (5.1) or 8 (7.1 and Windows' spatial
+ * sound; that one, off in Windows, plays as 2). */
 int  loons_mixer_channels(void);
+bool loons_mixer_spatial_on(void);
 
 /* Held around several voices' changes, the mixer plays none of them before
  * the last (it nests with the calls below). */

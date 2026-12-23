@@ -15,6 +15,9 @@
   head, mostly for headphones. The default is the Xbox's own.
 - **7.1 output**: 3D sounds beside you play from the side speakers, which
   the Xbox does not have. Not heard on real 7.1 speakers yet.
+- **Spatial output** (Windows): the 7.1 sound through whichever spatial
+  sound is on in Windows (Sonic, Dolby Atmos or DTS); stereo if none is.
+  Not tried on a Windows PC yet.
 
 ### Changed
 

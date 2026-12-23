@@ -451,6 +451,10 @@ static void change(int dir)
     case ITEM_TOUCH_ALPHA: s->touch_opacity = SDL_clamp(s->touch_opacity + 5 * dir, 10, 100); break;
     case ITEM_3D:
         s->audio_out = (s->audio_out + LOONS_AUDIO_COUNT + dir) % LOONS_AUDIO_COUNT;
+#ifndef _WIN32
+        if (s->audio_out == LOONS_AUDIO_SPATIAL)    /* Windows' own */
+            s->audio_out = dir < 0 ? LOONS_AUDIO_SPATIAL - 1 : 0;
+#endif
 #ifndef LOONS_LAUNCHER_ONLY
         loons_mixer_apply_output();
 #endif
@@ -1081,7 +1085,7 @@ static float value_of(int item, char *v, size_t n)
     case ITEM_TOUCH_SIZE:  snprintf(v, n, "%d%%", s->touch_size); return (s->touch_size - 90) / 40.0f;
     case ITEM_TOUCH_ALPHA: snprintf(v, n, "%d%%", s->touch_opacity); return (s->touch_opacity - 10) / 90.0f;
     case ITEM_3D: {
-        static const char *outs[LOONS_AUDIO_COUNT] = { "Stereo", "Mono", "Headphones", "5.1", "7.1" };
+        static const char *outs[LOONS_AUDIO_COUNT] = { "Stereo", "Mono", "Headphones", "5.1", "7.1", "Spatial" };
         snprintf(v, n, "%s", outs[s->audio_out]);
         break;
     }
@@ -1236,7 +1240,11 @@ static const char *help_of(int item)
     case ITEM_3D: {
         static const char *helps[LOONS_AUDIO_COUNT] = { "Two speakers or a TV.", "One speaker.", "Headphones: sounds around you.",
                                                       "5.1 speakers: sound all around.",
-                                                      "7.1: sounds beside you too." };
+                                                      "7.1: sounds beside you too.", "Atmos, DTS or Sonic in Windows." };
+#if defined(_WIN32) && !defined(LOONS_LAUNCHER_ONLY)
+        if (!launcher && loons_settings_get()->audio_out == LOONS_AUDIO_SPATIAL && !loons_mixer_spatial_on())
+            return "Off in Windows: plays stereo.";
+#endif
         return helps[loons_settings_get()->audio_out];
     }
     case ITEM_HRTF:

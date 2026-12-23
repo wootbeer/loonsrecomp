@@ -64,7 +64,8 @@ typedef struct loons_settings {
     int  pic_saturation;    /* 0..200 % */
     int  audio_out;         /* LOONS_AUDIO_*: stereo; headphones (with hrtf off, a model head);
                                5.1, 3D sounds around four speakers (mixer.c); 7.1, the side
-                               pair too */
+                               pair too; Windows' spatial sound, that 7.1 through Sonic, Atmos
+                               or DTS (spatial.c) */
     int  audio_night;       /* night mode: 0 off, 1 low, 2 high (mixer.c) */
     int  audio_head;        /* the HRTF fitted to a head 0 smallest .. 4 largest, 2 as it is */
     bool hrtf;              /* 3D sounds through the Xbox's HRTF filters (on 5.1 shared front and
@@ -74,7 +75,7 @@ typedef struct loons_settings {
 /* 21:9 is the game's widescreen mode made wider (2.37:1, 64:27). */
 enum { LOONS_ASPECT_4_3, LOONS_ASPECT_16_9, LOONS_ASPECT_21_9, LOONS_ASPECT_COUNT };
 enum { LOONS_AUDIO_STEREO, LOONS_AUDIO_MONO, LOONS_AUDIO_HEADPHONES, LOONS_AUDIO_SURROUND,
-       LOONS_AUDIO_SURROUND71, LOONS_AUDIO_COUNT };
+       LOONS_AUDIO_SURROUND71, LOONS_AUDIO_SPATIAL, LOONS_AUDIO_COUNT };
 /* Android's on-screen controls: hidden while a gamepad is connected, always shown, or never. */
 enum { LOONS_TOUCH_AUTO, LOONS_TOUCH_ALWAYS, LOONS_TOUCH_OFF, LOONS_TOUCH_COUNT };
 /* The whole picture with bars; stretched to the window; zoomed to fill it,

@@ -41,6 +41,7 @@
 
 extern ptrdiff_t g_xbox_mem_offset;
 extern void loons_dump_threads(void);   /* src/guest/crash_report.c: F11 */
+extern void loons_mixer_poll(void);          /* src/audio/mixer.c: Windows' spatial sound */
 extern void loons_input_script_keys(void);   /* src/hle/input_hle.c: LOONS_INPUT_SCRIPT's menu keys */
 extern void loons_dump_guest_waits(void);  /* src/hle/wait_trace.c */
 
@@ -5208,6 +5209,7 @@ bool loons_gfx_pump_events(void)
 
     if (window_thread && SDL_GetCurrentThreadID() != window_thread)
         return true;
+    loons_mixer_poll();
     loons_input_script_keys();
     while (SDL_PollEvent(&ev)) {
         if (ev.type == SDL_EVENT_QUIT)
