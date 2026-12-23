@@ -1081,7 +1081,7 @@ static float value_of(int item, char *v, size_t n)
     case ITEM_TOUCH_SIZE:  snprintf(v, n, "%d%%", s->touch_size); return (s->touch_size - 90) / 40.0f;
     case ITEM_TOUCH_ALPHA: snprintf(v, n, "%d%%", s->touch_opacity); return (s->touch_opacity - 10) / 90.0f;
     case ITEM_3D: {
-        static const char *outs[LOONS_AUDIO_COUNT] = { "Stereo", "Mono", "Headphones", "5.1" };
+        static const char *outs[LOONS_AUDIO_COUNT] = { "Stereo", "Mono", "Headphones", "5.1", "7.1" };
         snprintf(v, n, "%s", outs[s->audio_out]);
         break;
     }
@@ -1235,13 +1235,14 @@ static const char *help_of(int item)
     case ITEM_TOUCH_ALPHA: return "Opacity of the on-screen controls.";
     case ITEM_3D: {
         static const char *helps[LOONS_AUDIO_COUNT] = { "Two speakers or a TV.", "One speaker.", "Headphones: sounds around you.",
-                                                      "5.1 speakers: sound all around." };
+                                                      "5.1 speakers: sound all around.",
+                                                      "7.1: sounds beside you too." };
         return helps[loons_settings_get()->audio_out];
     }
     case ITEM_HRTF:
         if (loons_settings_get()->hrtf)
             return "3D Filter";
-        return loons_settings_get()->audio_out == LOONS_AUDIO_SURROUND ? "Panned around the speakers." : "A plain left/right pan.";
+        return loons_settings_get()->audio_out >= LOONS_AUDIO_SURROUND ? "Panned around the speakers." : "A plain left/right pan.";
     case ITEM_NIGHT:  return "Evens out loud and quiet.";
     case ITEM_HEAD:   return "Fits 3D sound to your head. Headphones, 3D sound on.";
     case ITEM_VSH:    return "GPU is faster.";

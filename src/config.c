@@ -278,7 +278,8 @@ static bool load_setting(loons_config *cfg, const char *line, const char *value)
         else if (strcmp(line, "audio_3d") == 0)    /* the key kept from when it was 3D only */
             settings.audio_out = strcmp(value, "headphones") == 0 ? LOONS_AUDIO_HEADPHONES
                                : strcmp(value, "mono") == 0 ? LOONS_AUDIO_MONO
-                               : strcmp(value, "surround") == 0 ? LOONS_AUDIO_SURROUND : LOONS_AUDIO_STEREO;
+                               : strcmp(value, "surround") == 0 ? LOONS_AUDIO_SURROUND
+                               : strcmp(value, "surround71") == 0 ? LOONS_AUDIO_SURROUND71 : LOONS_AUDIO_STEREO;
         else if (strcmp(line, "audio_hrtf") == 0)
             settings.hrtf = SDL_atoi(value) != 0;
         else if (strcmp(line, "audio_night") == 0)
@@ -366,7 +367,8 @@ static int config_text(const loons_config *cfg, char *text, size_t cap)
                  settings.picture_crt, settings.pic_brightness, settings.pic_contrast, settings.pic_gamma,
                  settings.pic_saturation, settings.audio_out == LOONS_AUDIO_HEADPHONES ? "headphones"
                  : settings.audio_out == LOONS_AUDIO_MONO ? "mono"
-                 : settings.audio_out == LOONS_AUDIO_SURROUND ? "surround" : "speakers",
+                 : settings.audio_out == LOONS_AUDIO_SURROUND ? "surround"
+                 : settings.audio_out == LOONS_AUDIO_SURROUND71 ? "surround71" : "speakers",
                  settings.hrtf, settings.audio_night == 2 ? "high" : settings.audio_night == 1 ? "low" : "off",
                  settings.audio_head);
     if (n < 0 || (size_t)n >= cap)
@@ -498,6 +500,8 @@ bool loons_settings_set(const loons_config *cfg, const char *name, const char *v
     if (strcmp(key, "audio_3d") == 0) {     /* the values the menu shows, too */
         if (strcmp(value, "5.1") == 0)
             value = "surround";
+        else if (strcmp(value, "7.1") == 0)
+            value = "surround71";
         else if (strcmp(value, "stereo") == 0)
             value = "speakers";
     }

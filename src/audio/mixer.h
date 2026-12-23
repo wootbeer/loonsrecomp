@@ -66,9 +66,11 @@ bool loons_mixer_init(void);
 void loons_mixer_shutdown(void);
 /* Hold every voice (silence, no cursor moves) while the options overlay is open. */
 void loons_mixer_set_paused(bool on);
-/* The output setting changed (Stereo, Headphones, 5.1): reopens the device
- * with two or six channels as needed. */
+/* The output setting changed (Stereo, Headphones, 5.1, 7.1): reopens the device
+ * with two, six or eight channels as needed. */
 void loons_mixer_apply_output(void);
+/* The channels being mixed: 2, 6 (5.1) or 8 (7.1). */
+int  loons_mixer_channels(void);
 
 /* Held around several voices' changes, the mixer plays none of them before
  * the last (it nests with the calls below). */
@@ -116,10 +118,11 @@ void loons_voice_set_3d_ears(int id, float gain, float lateral, float front);
  * 31-tap FIR at 48 kHz (index 0 the newest sample; 0 left, 1 right) and
  * each ear's delay in samples; front and back, the gains of the front and
  * back speaker pairs on 5.1 (each ear feeds its side of both; 1 and 0 on
- * stereo). Stereo voices are panned to the middle. */
+ * stereo), and side, that of 7.1's side pair, which the Xbox has not (0
+ * otherwise). Stereo voices are panned to the middle. */
 #define LOONS_HRTF_TAPS 31
 void loons_voice_set_3d_hrtf(int id, float gain, float h[2][LOONS_HRTF_TAPS], const float delay[2], float front,
-                           float back);
+                           float back, float side);
 /* 5.1: a 3D voice panned between the two nearest of the four corner
  * speakers (front +-30, back +-110 degrees), as the Xbox's 3D mixing did
  * on surround; same arguments as the ears. */

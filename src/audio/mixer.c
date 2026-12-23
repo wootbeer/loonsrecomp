@@ -4,7 +4,8 @@
  * Output: stereo or mono (the speaker bins folded as the Xbox's encoder
  * DSP folds them), or 5.1, the bins as they are (LFE low-passed as the
  * Xbox's AC-3 encoder does): SDL's 5.1 order (FL, FR, FC, LFE, BL, BR) is
- * the Xbox's bin order.
+ * the Xbox's bin order. 7.1 adds a side pair (SL, SR last, SDL's order
+ * again) fed by 3D voices alone; the Xbox has none.
  *
  * Debugging switches (environment):
  *   LOONS_AUDIO_DUMP=file.wav   record exactly what is mixed (float, the output's channels)
@@ -28,9 +29,13 @@
 #define MAX_PACKETS    64
 #define RING           32      /* the interpolator's window, frames (a power of 2) */
 /* Mixing columns: mixbins 0-10, the speaker bins, the 3D bins and the
- * reverb send. */
+ * reverb send, */
 #define SEND           LOONS_BIN_I3DL2
-#define COLUMNS        (LOONS_BIN_I3DL2 + 1)
+/* and 7.1's side speakers, past the Xbox's bins. */
+#define SIDE_LEFT      (LOONS_BIN_I3DL2 + 1)
+#define SIDE_RIGHT     (LOONS_BIN_I3DL2 + 2)
+#define COLUMNS        (LOONS_BIN_I3DL2 + 3)
+#define MAX_OUT        8       /* output channels */
 
 typedef struct packet {
     uint32_t addr, bytes, tag;
@@ -63,6 +68,7 @@ typedef struct voice {
      * the model head's filter, fed from that ear's delayed samples. */
     bool           hrtf;
     float          hrtf_front, hrtf_back;            /* 5.1: the front and back pairs' gains */
+    float          hrtf_side;                        /* 7.1: the side pair's */
     float          hrtf_h[2][LOONS_HRTF_TAPS];
     /* As the chip does, latched at each 32-sample frame and glided across
      * it like the gains: the taps and the delays. */
@@ -213,13 +219,14 @@ static void ramp_gains(voice *v, uint32_t n, float rg[2][COLUMNS])
 }
 static SDL_Mutex *lock;
 static SDL_AudioStream *stream;
-static int out_channels = 2;        /* 2, or 6 for 5.1 */
+static int out_channels = 2;        /* 2, 6 for 5.1 or 8 for 7.1 */
 static bool out_mono;               /* 2 channels, both the mono fold */
 static SDL_Thread *pacer;
 static SDL_AtomicInt pacer_quit;
 
 static SDL_IOStream *dump;
 static Uint64 dump_frames;
+static int dump_channels;           /* the output's as the dump began; it stops at a change */
 static bool stats;
 static float stat_peak, stat_send, stat_room;  /* peaks: output, reverb in, reverb out */
 static Uint64 stat_clipped, stat_frames;
@@ -381,6 +388,7 @@ static const uint8_t ear_of[COLUMNS] = {
     [LOONS_BIN_LOW_FREQUENCY] = 2, [LOONS_BIN_BACK_LEFT] = 0, [LOONS_BIN_BACK_RIGHT] = 1,
     [LOONS_BIN_3D_FRONT_LEFT] = 0, [LOONS_BIN_3D_FRONT_RIGHT] = 1,
     [LOONS_BIN_3D_BACK_LEFT] = 0, [LOONS_BIN_3D_BACK_RIGHT] = 1, [SEND] = 2,
+    [SIDE_LEFT] = 0, [SIDE_RIGHT] = 1,
 };
 
 /* The 3D gain a speaker bin takes: left or right, both for the others. */
@@ -440,13 +448,15 @@ static void update_gains(voice *v)
             for (int b = 0; b < LOONS_BIN_SPEAKERS; b++)
                 if (level * v->g6[b] > v->gain[ch][b])
                     v->gain[ch][b] = level * v->g6[b];
-        } else if (bin < LOONS_BIN_SPEAKERS && v->hrtf && v->hrtf_back > 0.0f &&
+        } else if (bin < LOONS_BIN_SPEAKERS && v->hrtf && (v->hrtf_back > 0.0f || v->hrtf_side > 0.0f) &&
                    (bin == LOONS_BIN_FRONT_LEFT || bin == LOONS_BIN_FRONT_RIGHT)) {
             /* HRTF on 5.1: a front bin's ear feeds the back speaker of its
-             * side too, the voice's level shared between front and back */
+             * side too, the voice's level shared between front and back
+             * (on 7.1 with the side speaker as well) */
             float g = db100_to_gain(v->desc.bins[i].volume) * side_gain(v, bin) * v->direct;
             v->gain[ch][bin] = g * v->hrtf_front;
             v->gain[ch][bin == LOONS_BIN_FRONT_LEFT ? LOONS_BIN_BACK_LEFT : LOONS_BIN_BACK_RIGHT] = g * v->hrtf_back;
+            v->gain[ch][bin == LOONS_BIN_FRONT_LEFT ? SIDE_LEFT : SIDE_RIGHT] = g * v->hrtf_side;
         } else if (bin < LOONS_BIN_SPEAKERS && v->hrtf && corners &&
                    (bin == LOONS_BIN_BACK_LEFT || bin == LOONS_BIN_BACK_RIGHT)) {
             /* HRTF: the back corners take the back share, through the
@@ -774,7 +784,7 @@ static void write_dump_header(void)
 {
     /* RIFF/WAVE, IEEE float, the output's channels, sizes patched as the
      * file grows. */
-    uint32_t fb = 4u * (uint32_t)out_channels;
+    uint32_t fb = 4u * (uint32_t)dump_channels;
     uint32_t data = (uint32_t)(dump_frames * fb);
     uint8_t h[44];
     memcpy(h, "RIFF", 4);
@@ -782,7 +792,7 @@ static void write_dump_header(void)
     memcpy(h + 8, "WAVEfmt ", 8);
     *(uint32_t *)(h + 16) = 16;
     *(uint16_t *)(h + 20) = 3;
-    *(uint16_t *)(h + 22) = (uint16_t)out_channels;
+    *(uint16_t *)(h + 22) = (uint16_t)dump_channels;
     *(uint32_t *)(h + 24) = LOONS_MIX_RATE;
     *(uint32_t *)(h + 28) = LOONS_MIX_RATE * fb;
     *(uint16_t *)(h + 32) = (uint16_t)fb;
@@ -922,6 +932,10 @@ static void night_block(float *out, int frames, int chs, int strength)
             l += k * (f[LOONS_BIN_FRONT_CENTER] + f[LOONS_BIN_BACK_LEFT]);
             r += k * (f[LOONS_BIN_FRONT_CENTER] + f[LOONS_BIN_BACK_RIGHT]);
         }
+        if (chs == 8) {
+            l += k * f[6];
+            r += k * f[7];
+        }
         power += 0.5f * (l * l + r * r);
         for (int c = 0; c < chs; c++)
             if (fabsf(f[c]) > peak)
@@ -956,7 +970,7 @@ static void night(float *out, int frames, int chs)
         night_block(out + i * chs, frames - i < NIGHT_BLOCK ? frames - i : NIGHT_BLOCK, chs, strength);
 }
 
-/* frames of chs floats (2 or 6). */
+/* frames of chs floats (2, 6 or 8). */
 static void mix_block(float *out, int frames, int chs)
 {
     static float bins[BLOCK_FRAMES][COLUMNS];
@@ -1007,10 +1021,18 @@ static void mix_block(float *out, int frames, int chs)
             bins[i][LOONS_BIN_3D_FRONT_LEFT + c] += room[i * 4 + c];
     chain(bins, frames);
 
-    if (chs == 6) {
+    if (chs >= 6) {
+        /* 7.1's side pair goes past the effects chain, as loud as the chain
+         * passes the front and back pairs (Loons' own image: unity, and
+         * nothing of them into the LFE; other games' images differ). */
         for (int i = 0; i < frames; i++) {
-            memcpy(out + i * 6, bins[i], 6 * sizeof(float));
-            out[i * 6 + LOONS_BIN_LOW_FREQUENCY] = lfe_lowpass(bins[i][LOONS_BIN_LOW_FREQUENCY]);
+            float *f = out + i * chs;
+            memcpy(f, bins[i], 6 * sizeof(float));
+            f[LOONS_BIN_LOW_FREQUENCY] = lfe_lowpass(bins[i][LOONS_BIN_LOW_FREQUENCY]);
+            if (chs == 8) {
+                f[6] = bins[i][SIDE_LEFT];
+                f[7] = bins[i][SIDE_RIGHT];
+            }
         }
     } else {
         /* Fold the speaker bins as the Xbox does: its encoder DSP (EP)
@@ -1043,7 +1065,7 @@ static void mix_block(float *out, int frames, int chs)
         out[i] = x > 1.0f ? 1.0f : x < -1.0f ? -1.0f : x;
     }
 
-    if (dump) {
+    if (dump && chs == dump_channels) {
         SDL_WriteIO(dump, out, (size_t)frames * 4 * (size_t)chs);
         dump_frames += (Uint64)frames;
         if (dump_frames % LOONS_MIX_RATE < (Uint64)frames)
@@ -1091,28 +1113,35 @@ void loons_mixer_set_paused(bool on)
     SDL_SetAtomicInt(&paused, on);
 }
 
-static void SDLCALL stream_cb(void *userdata, SDL_AudioStream *s, int additional, int total)
+/* Up to BLOCK_FRAMES of the output, the master volume on it. */
+static void fill(float *buf, int frames, int chs)
 {
-    float buf[BLOCK_FRAMES * 6];
     /* The overlay's master volume, squared so the slider feels even. */
     float g = (float)loons_settings_get()->master_volume / 100.0f;
-    int chs = (int)(intptr_t)userdata, fb = 4 * chs;
 
     g *= g;
+    if (SDL_GetAtomicInt(&paused)) {
+        memset(buf, 0, sizeof(float) * (size_t)chs * (size_t)frames);
+        return;
+    }
+    mix_block(buf, frames, chs);
+    if (g != 1.0f)
+        for (int i = 0; i < frames * chs; i++)
+            buf[i] *= g;
+}
+
+static void SDLCALL stream_cb(void *userdata, SDL_AudioStream *s, int additional, int total)
+{
+    float buf[BLOCK_FRAMES * MAX_OUT];
+    int chs = (int)(intptr_t)userdata, fb = 4 * chs;
+
     if (chs != out_channels)        /* a stream being replaced (loons_mixer_apply_output) */
         return;
     while (additional > 0) {
         int frames = additional / fb;
         if (frames > BLOCK_FRAMES) frames = BLOCK_FRAMES;
         if (frames <= 0) frames = 1;
-        if (SDL_GetAtomicInt(&paused))
-            memset(buf, 0, sizeof(float) * (size_t)chs * (size_t)frames);
-        else {
-            mix_block(buf, frames, chs);
-            if (g != 1.0f)
-                for (int i = 0; i < frames * chs; i++)
-                    buf[i] *= g;
-        }
+        fill(buf, frames, chs);
         SDL_PutAudioStreamData(s, buf, frames * fb);
         additional -= frames * fb;
     }
@@ -1122,7 +1151,7 @@ static void SDLCALL stream_cb(void *userdata, SDL_AudioStream *s, int additional
  * the real rate, or streaming code waits forever. */
 static int SDLCALL pacer_main(void *unused)
 {
-    float buf[BLOCK_FRAMES * 6];
+    float buf[BLOCK_FRAMES * MAX_OUT];
     Uint64 start = SDL_GetTicksNS(), mixed = 0;
 
     while (!SDL_GetAtomicInt(&pacer_quit)) {
@@ -1139,7 +1168,11 @@ static int SDLCALL pacer_main(void *unused)
 
 /* ── API ──────────────────────────────────────────────────────────────── */
 
-/* The device with as many channels as the setting wants: 6 for 5.1 (SDL
+static SDL_Mutex *out_lock;         /* one change of output at a time */
+
+int loons_mixer_channels(void) { return out_channels; }
+
+/* The device with as many channels as are mixed: 6 for 5.1, 8 for 7.1 (SDL
  * folds them down itself if the device has fewer), else 2. */
 static SDL_AudioStream *open_output(void)
 {
@@ -1152,35 +1185,73 @@ static SDL_AudioStream *open_output(void)
     if (s) {
         SDL_ResumeAudioStreamDevice(s);
         SDL_Log("audio: %s, 48 kHz %s", SDL_GetCurrentAudioDriver(),
-                out_channels == 6 ? "5.1" : out_mono ? "mono" : "stereo");
+                out_channels == 8 ? "7.1" : out_channels == 6 ? "5.1" : out_mono ? "mono" : "stereo");
     }
     return s;
 }
 
-void loons_mixer_apply_output(void)
+static void set_channels(int n)
 {
-    int want = loons_settings_get()->audio_out == LOONS_AUDIO_SURROUND ? 6 : 2;
-
     SDL_LockMutex(lock);
-    out_mono = loons_settings_get()->audio_out == LOONS_AUDIO_MONO;
-    SDL_UnlockMutex(lock);
-    if (want == out_channels)
-        return;
-    /* The old stream's callback mixes no more once out_channels moves on;
-     * the pacer (no device) just mixes in the new layout. */
-    SDL_LockMutex(lock);
-    out_channels = want;
+    out_channels = n;
     memset(lfe_state, 0, sizeof lfe_state);
     for (int i = 0; i < MAX_VOICES; i++)
         if (voices[i].used)
             update_gains(&voices[i]);
     SDL_UnlockMutex(lock);
-    if (!stream)
+}
+
+/* Opens what the setting asks for; out_lock held, nothing playing. */
+static void start_output(void)
+{
+    int out = loons_settings_get()->audio_out;
+
+    set_channels(out == LOONS_AUDIO_SURROUND ? 6 : out == LOONS_AUDIO_SURROUND71 ? 8 : 2);
+    if (SDL_WasInit(SDL_INIT_AUDIO) || SDL_InitSubSystem(SDL_INIT_AUDIO))
+        stream = open_output();
+    if (!stream && !pacer) {
+        SDL_Log("audio: no output device (%s); mixing silently in real time", SDL_GetError());
+        SDL_SetAtomicInt(&pacer_quit, 0);
+        pacer = SDL_CreateThread(pacer_main, "loons_audio", NULL);
+    }
+}
+
+static void stop_output(void)
+{
+    if (stream) {
+        SDL_DestroyAudioStream(stream);
+        stream = NULL;
+    }
+    if (pacer) {
+        SDL_SetAtomicInt(&pacer_quit, 1);
+        SDL_WaitThread(pacer, NULL);
+        pacer = NULL;
+    }
+}
+
+static int playing_out = -1;        /* the setting start_output last ran for */
+
+static bool two_channels(int out)
+{
+    return out == LOONS_AUDIO_STEREO || out == LOONS_AUDIO_MONO || out == LOONS_AUDIO_HEADPHONES;
+}
+
+void loons_mixer_apply_output(void)
+{
+    int out = loons_settings_get()->audio_out;
+
+    if (!lock)
         return;
-    SDL_DestroyAudioStream(stream);
-    stream = open_output();
-    if (!stream)
-        SDL_Log("audio: no output after the change (%s)", SDL_GetError());
+    SDL_LockMutex(out_lock);
+    SDL_LockMutex(lock);
+    out_mono = out == LOONS_AUDIO_MONO;
+    SDL_UnlockMutex(lock);
+    if (out != playing_out && !(two_channels(out) && two_channels(playing_out))) {
+        stop_output();
+        start_output();
+    }
+    playing_out = out;
+    SDL_UnlockMutex(out_lock);
 }
 
 bool loons_mixer_init(void)
@@ -1191,6 +1262,7 @@ bool loons_mixer_init(void)
     if (lock)
         return true;
     lock = SDL_CreateMutex();
+    out_lock = SDL_CreateMutex();
     for (int k = 0; k <= 48; k++)
         att_nodes[k] = (uint32_t)floor(4095.0 * pow(10.0, -k / 20.0) + 0.5);
     for (int k = 49; k < 64; k++)
@@ -1204,34 +1276,29 @@ bool loons_mixer_init(void)
             lagrange[r][k + 3] = (float)(floor(w * 65536.0 + 0.5) / 65536.0);
         }
     stats = st && *st && *st != '0';
-    out_channels = loons_settings_get()->audio_out == LOONS_AUDIO_SURROUND ? 6 : 2;
-    out_mono = loons_settings_get()->audio_out == LOONS_AUDIO_MONO;
+    playing_out = loons_settings_get()->audio_out;
+    out_mono = playing_out == LOONS_AUDIO_MONO;
+    SDL_LockMutex(out_lock);
+    start_output();
+    SDL_UnlockMutex(out_lock);
     if (path && *path) {
+        SDL_LockMutex(lock);
+        dump_channels = out_channels;
         dump = SDL_IOFromFile(path, "wb");
         if (dump)
             write_dump_header();
-    }
-
-    if (SDL_InitSubSystem(SDL_INIT_AUDIO))
-        stream = open_output();
-    if (!stream) {
-        SDL_Log("audio: no output device (%s); mixing silently in real time", SDL_GetError());
-        pacer = SDL_CreateThread(pacer_main, "loons_audio", NULL);
+        SDL_UnlockMutex(lock);
     }
     return true;
 }
 
 void loons_mixer_shutdown(void)
 {
-    if (stream) {
-        SDL_DestroyAudioStream(stream);
-        stream = NULL;
-    }
-    if (pacer) {
-        SDL_SetAtomicInt(&pacer_quit, 1);
-        SDL_WaitThread(pacer, NULL);
-        pacer = NULL;
-    }
+    if (!lock)
+        return;
+    SDL_LockMutex(out_lock);
+    stop_output();
+    SDL_UnlockMutex(out_lock);
     if (dump) {
         write_dump_header();
         SDL_CloseIO(dump);
@@ -1390,11 +1457,12 @@ void loons_voice_set_3d_ears(int id, float gain, float lateral, float front)
 }
 
 static void set_hrtf(voice *v, float gain, float h[2][LOONS_HRTF_TAPS], const float delay[2], float front,
-                     float back)
+                     float back, float side)
 {
     v->pan6 = false;
     v->hrtf_front = front;
     v->hrtf_back = back;
+    v->hrtf_side = side;
     if (v->desc.channels != 1) {    /* stereo 3D buffers: no HRTF (the APU's is for mono voices) */
         v->ears = v->hrtf = false;
         v->g3d[0] = v->g3d[1] = gain * 0.70710678f;
@@ -1419,9 +1487,9 @@ static void set_hrtf(voice *v, float gain, float h[2][LOONS_HRTF_TAPS], const fl
 }
 
 void loons_voice_set_3d_hrtf(int id, float gain, float h[2][LOONS_HRTF_TAPS], const float delay[2], float front,
-                           float back)
+                           float back, float side)
 {
-    WITH_VOICE(id, set_hrtf(v, gain, h, delay, front, back));
+    WITH_VOICE(id, set_hrtf(v, gain, h, delay, front, back, side));
 }
 
 /* Pairwise constant-power panning around the four corner speakers, by the

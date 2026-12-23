@@ -835,25 +835,33 @@ static void apply_3d(int id)
         if (y < -1.0f) y = -1.0f;
         {
             float az = atan2f(x, fz) * 57.2957795f, el = asinf(y) * 57.2957795f, back = 0.0f;
-            bool surround = loons_settings_get()->audio_out == LOONS_AUDIO_SURROUND;
-            if (surround)
+            float front = 1.0f, side = 0.0f;
+            const int chs = loons_mixer_channels();
+            if (chs >= 6) {
                 back = back_share(az, el, d);
-            hrtf_filters(az, el, hrtf_scale(), surround, h, delay);
+                front = 1.0f - back;
+            }
+            if (chs == 8) {     /* what both pairs share to sound from the side has speakers of its own */
+                side = 1.0f - fabsf(2.0f * back - 1.0f);
+                front = SDL_max(1.0f - 2.0f * back, 0.0f);
+                back = SDL_max(2.0f * back - 1.0f, 0.0f);
+            }
+            hrtf_filters(az, el, hrtf_scale(), chs >= 6, h, delay);
             fit_head(loons_settings_get()->audio_head, h, delay);
-            loons_voice_set_3d_hrtf(id, g, h, delay, sqrtf(1.0f - back), sqrtf(back));
+            loons_voice_set_3d_hrtf(id, g, h, delay, sqrtf(front), sqrtf(back), sqrtf(side));
         }
         return;
     }
     /* Headphones (a model head) and 5.1 (around four speakers), the output
      * setting: both need ahead or behind too. */
-    if (loons_settings_get()->audio_out != LOONS_AUDIO_STEREO && loons_settings_get()->audio_out != LOONS_AUDIO_MONO) {
+    if (loons_mixer_channels() >= 6 || loons_settings_get()->audio_out == LOONS_AUDIO_HEADPHONES) {
         float fz = 0.0f;
         const float fr[3] = { 0.0f, 0.0f, 1.0f };
         const float *ff = src3d[id].mode == DS3DMODE_HEADRELATIVE ? fr : f;
         float n = sqrtf(ff[0] * ff[0] + ff[1] * ff[1] + ff[2] * ff[2]);
         if (d > 1e-6f && n > 1e-6f)
             fz = (rel[0] * ff[0] + rel[1] * ff[1] + rel[2] * ff[2]) / (d * n);
-        if (loons_settings_get()->audio_out == LOONS_AUDIO_SURROUND)
+        if (loons_mixer_channels() >= 6)
             loons_voice_set_3d_surround(id, g, x, fz);
         else
             loons_voice_set_3d_ears(id, g, x, fz);

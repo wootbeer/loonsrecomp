@@ -13,6 +13,8 @@
   and quiet ones up, for playing at low volume. Off by default.
 - **Head size** (Settings, Sound): fits the 3D sound to a smaller or larger
   head, mostly for headphones. The default is the Xbox's own.
+- **7.1 output**: 3D sounds beside you play from the side speakers, which
+  the Xbox does not have. Not heard on real 7.1 speakers yet.
 
 ### Changed
 
