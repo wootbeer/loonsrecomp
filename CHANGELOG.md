@@ -35,6 +35,9 @@
 - **"Press START to continue" over the arcade's high scores** after every
   arcade game: the game, back at its menus, took the controller for
   unplugged.
+- **A rare hang on a black screen when the game restarts itself**, which it
+  does after every match: a thread left from before the restart could take
+  a lock the restarted game then waited for.
 - **Shadows were solid black**. They darken the ground to about 70 %, as on
   the Xbox. Anything else drawn without a texture took on the texture of
   whatever was drawn before it, too.
