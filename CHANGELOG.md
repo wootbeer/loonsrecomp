@@ -15,6 +15,8 @@
 - **Sound as the Xbox makes it**: the sound chip's resampling, volume curve
   and smooth volume changes; the reverb and the speakers' crosstalk run
   from the game's own DSP image; 3D sounds with Doppler and the Xbox's HRTF.
+  The listener's position, direction and speed now take effect together,
+  once a frame, as on the Xbox.
 
 ### Fixed
 

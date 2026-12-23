@@ -104,8 +104,8 @@ IDirectSoundStream_* and CDirectSoundStream_* methods in
 (`this` is passed less 8, as the C wrappers do): IDirectSound_Release
 0x0024708D, GetCaps 0x00247FE0, DownloadEffectsImage 0x00247FFC,
 GetEffectData 0x00248023, SetEffectData 0x0024804A,
-CommitDeferredSettings 0x00248074, GetOutputLevels 0x0024808C (`ret 0xc`; once named SetMixBinHeadroom),
-EnableHeadphones 0x00248E88, SynchPlayback 0x00248EA4, SetDistanceFactor
+CommitEffectData 0x00248074 (once named CommitDeferredSettings), GetOutputLevels 0x0024808C (`ret 0xc`; once named SetMixBinHeadroom),
+EnableHeadphones 0x00248E88, CommitDeferredSettings 0x00248EA4 (once named SynchPlayback), SetDistanceFactor
 0x00249870, SetDopplerFactor 0x00249894, SetOrientation 0x002498B8,
 SetPosition 0x00249902, SetVelocity 0x00249937, SetI3DL2Listener
 0x0024996C, CreateSoundStream 0x00249BEB and CreateSoundBuffer 0x00249CC6
@@ -142,6 +142,14 @@ The sound path as the console has it (checked offline, not by ear):
 - The fold programs: mono loads Y 0-4 = 0.5, 0.7071, 0.5, 0.3536, 0.3536
   (0x00384720 on), stereo 0.7071 twice (0x00384A28 on), as 3936 and 4134.
 - HRTF taps are 8-bit minifloats (sign 0x80, exponent bits 4-6), /2048.
+- 3D settings: a setter's last argument with bit 0 (DS3D_DEFERRED) only
+  stores the value; else a voice's setter works out that voice
+  (0x002475A5), a listener's everything (0x002482CB: the listener
+  0x0024BF78, then each voice), which is also CommitDeferredSettings.
+  Starting a voice works it out (0x0024DEB0). DirectSoundDoWork
+  (0x0024C138) commits nothing. Loons defers all the listener's settings
+  and commits at the end of its update (0x001A0A30, every frame of a
+  match); of its sounds' SetPosition calls 98 in 100 apply at once.
 - Level music: each cue (music\general\expectant 1-8, tension, pickup,
   win, loss, hit; the level's jingles) is an object loaded at level start
   by 0x001A82E0, each with its own ADPCM stereo stream (126 in Draculoon's

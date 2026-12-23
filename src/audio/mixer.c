@@ -1164,6 +1164,9 @@ void loons_mixer_shutdown(void)
     }
 }
 
+void loons_mixer_lock(void) { SDL_LockMutex(lock); }
+void loons_mixer_unlock(void) { SDL_UnlockMutex(lock); }
+
 int loons_voice_create(const loons_voice_desc *desc)
 {
     int id = 0;

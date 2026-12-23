@@ -70,6 +70,11 @@ void loons_mixer_set_paused(bool on);
  * with two or six channels as needed. */
 void loons_mixer_apply_output(void);
 
+/* Held around several voices' changes, the mixer plays none of them before
+ * the last (it nests with the calls below). */
+void loons_mixer_lock(void);
+void loons_mixer_unlock(void);
+
 int  loons_voice_create(const loons_voice_desc *desc);  /* returns id > 0, or 0 */
 void loons_voice_destroy(int id);
 void loons_mixer_drop_voices(void);   /* every voice, none reporting (a warm reboot) */
