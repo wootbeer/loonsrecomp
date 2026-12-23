@@ -206,3 +206,45 @@ unattended: `LOONS_INPUT_SCRIPT="300:start:5,600:start:5,900:start:5,
 2050:2right:5,2150:2a:5,2250:3right:5,2350:3right:5,2450:3a:5,2550:4left:5,
 2650:4a:5,2900:a:5,3200:a:5,3500:a:5,3800:a:5,4100:a:5"` (one line, no
 spaces): in play from about frame 6000.
+
+## The clock
+
+- Clock object 0x002F30A8: +0 the step in ms, +4 the total; updated by
+  0x0002C360. Animation clock in ms: 0x001AB1A0. Both read
+  QueryPerformanceCounter through 0x0001DBB5. The port answers those
+  callers from the count of vertical blanks (`sub_0001DBB5`,
+  `src/hle/d3d_hle.c`), so a step is a whole number of 1/60 s, as on a
+  console whose Swap waits for the display. `LOONS_CLOCK_TRACE=1` logs it.
+- The attract demo is played by the computer; there is no recording, so
+  uneven steps change how it goes.
+
+## Loading screens
+
+- Two threads: 0x000198D0 (a picture; state 0x002F2C40, stopped by
+  0x000199F0) and 0x00019E40 (3D; state 0x002F2C80, stopped by 0x00019530).
+  The stop sets the state to 1 and spins, with no kernel call, until the
+  thread sets 2. They are the only loops in the program that spin on a word
+  another thread writes (`src/guest/stream_wait.c`).
+
+## Materials and textures
+
+- Material manager at [0x00334D50], materials of 0xC8 bytes, applied by
+  0x001B0B20: byte 1 is the number of texture stages, stages past it get no
+  texture and COLOROP DISABLE. Current material id 0x002EBF78.
+- Texture manager at [0x00334D48]: +4 + 4 s is stage s's texture id, -1
+  none; bound by 0x001AFF80.
+- SetTexture(s, NULL) writes only the stage's CONTROL0 = 0; offset and
+  format keep the last texture's values.
+
+## Shadows
+
+- Stencil volumes (0x0012C370), then 0x0012C630 darkens the marked pixels
+  with one screen-covering triangle: XYZRHW|DIFFUSE, 0xFFB0B0B0, blend
+  DESTCOLOR/ZERO, no texture. In 0x0012D2E0's passes.
+
+## Weapons
+
+- Preloaded with the level by 0x000E8210. The Sasparilla's: 0x0016BFA0
+  tail-jumps to 0x0016ADC0, which loads its model into 0x002FC7F0; thrown
+  objects are made from it by 0x0016AE80. Without the model the object
+  list walk at 0x0002B840 never ends.

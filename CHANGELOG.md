@@ -23,3 +23,14 @@
   those were never drawn.
 - **Music in the levels**. Each level's music cues failed to load, so
   levels had no music, only the menus.
+- **Characters jittering in play and in the attract demo**. The game timed
+  each step by a clock that ran on while a frame waited to be shown, so the
+  steps came out uneven; they now follow the Xbox's 60 Hz display.
+- **Pieces of the game's code that were left out**. Where the recompiler
+  misread where a function began, or cut one in two, calls into it did
+  nothing: among them the sound streams' refill, a weapon's model (which
+  could freeze the attract demo) and the drawing of one kind of object.
+- **Shadows were solid black**. They darken the ground to about 70 %, as on
+  the Xbox. Anything else drawn without a texture took on the texture of
+  whatever was drawn before it, too.
+- **Freezes at the end of a loading screen**.

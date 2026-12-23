@@ -3,7 +3,7 @@
 Bring-up. The repository was set up from Mad Dash Recomp (v0.1.0, itself
 from Orta Recomp): launcher, game-file picker (ISO or folder), F1 menu,
 settings, renderer, mixer, crash reports, Android project and the 48
-xboxrecomp patches (49 now), renamed for Loons (`LoonsRecomp`, `loonsrecomp.ini`,
+xboxrecomp patches (51 now), renamed for Loons (`LoonsRecomp`, `loonsrecomp.ini`,
 `LOONS_*`, `loons_*`). Facts about the game: `docs/loons-facts.md`.
 
 The USA `default.xbe` (IG-006, XDK 4531) recompiles (16,920 functions, 70
@@ -24,7 +24,9 @@ being opened.
   sweep. `tools/loons_seeds.json`: the functions only reached through
   pointers that the sweep missed (none left unresolved in the first 200 s);
   patch 0049 keeps an observed seed the sweep had already fallen back into
-  step at.
+  step at, and 0051 finds starts it was out of phase at and closes loops
+  cut in two. The 42 targets still stubbed (`gen/recomp_stubs_unresolved.c`)
+  are all switch tables read as code.
 - Hooks carried from Mad Dash are in `#if LOONS_PARKED` blocks, which
   `recomp.py` skips (`strip_parked`): they hook nothing until re-found in
   Loons and taken out. Comments inside them, and in the rest of

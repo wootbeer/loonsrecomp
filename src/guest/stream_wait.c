@@ -64,3 +64,56 @@ void sub_00180C00(void)
     }
 }
 #endif
+
+/* The loading screens. A thread of its own animates each: 0x000198D0 (a
+ * picture, then Sleep(33), until its state word is 1) and 0x00019E40 (the
+ * 3D one, presenting frames of its own). When the level is loaded the main
+ * thread sets the word to 1 and spins until the thread answers with 2, with
+ * no kernel call in the loop. The console's scheduler gives the thread its
+ * turn; under the guest CPU lock it never got one, and the game froze after
+ * the load. Same steps here, the CPU handed over while waiting. These two
+ * are the only loops in the program that spin on a word another thread
+ * sets (the others test hardware registers). */
+extern void sub_000193A0(void);          /* cdecl: note the time (a name) */
+extern void sub_0001E6C4(void);          /* stdcall: CloseHandle */
+
+static void stop_loading_thread(uint32_t state)
+{
+    MEM32(state) = 1;
+    while (*(volatile uint32_t *)&MEM32(state) != 2) {
+        int held = guest_cpu_yield_begin();
+        SDL_DelayNS(100000);
+        guest_cpu_yield_end(held);
+    }
+}
+
+static void note_time(uint32_t name)
+{
+    PUSH32(g_esp, name);
+    PUSH32(g_esp, 0u);
+    sub_000193A0();
+    g_esp += 4;
+}
+
+/* The picture's: state 0x002F2C40, handle 0x002F2C3C. */
+void sub_000199F0(void)
+{
+    note_time(0x00287D08u);
+    if (MEM32(0x002F2C3Cu)) {
+        stop_loading_thread(0x002F2C40u);
+        PUSH32(g_esp, MEM32(0x002F2C3Cu));
+        PUSH32(g_esp, 0u);
+        sub_0001E6C4();
+    }
+    note_time(0x00287CA8u);
+    g_esp += 4;
+}
+
+/* The 3D one's: state 0x002F2C80, handle 0x002F2C8C, in use when
+ * 0x002F2BDE is set. */
+void sub_00019530(void)
+{
+    if (MEM8(0x002F2BDEu) && MEM32(0x002F2C8Cu))
+        stop_loading_thread(0x002F2C80u);
+    g_esp += 4;
+}

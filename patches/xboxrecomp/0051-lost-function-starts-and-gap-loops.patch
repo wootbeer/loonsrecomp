@@ -1,0 +1,75 @@
+diff --git a/tools/disasm/disasm.py b/tools/disasm/disasm.py
+--- a/tools/disasm/disasm.py
++++ b/tools/disasm/disasm.py
+@@ -70,9 +70,26 @@
+         Yes when a run reached it (observed_seeds), or when it decodes as a
+         prologue, which means the sweep is the one out of phase. See the
+         seeding loop in run() for the cases behind each.
++
++        Or when it sits where the linker puts a function and reads as one:
++        on a 16-byte boundary, right after a ret or padding, decoding to a
++        ret or a tail jump. A bad seed inside an instruction has neither.
++        Loons' 0x0016ADC0 opens with the C++ exception frame (`push -1;
++        push handler; mov eax, fs:[0]`, no prologue the probe knows) and the
++        sweep came to it out of phase from a switch table; stubbed, a
++        weapon's model was never loaded, and the game later followed the
++        null pointer. 0x000650E0, a callback, was lost the same way.
+         """
+         return (addr in self.observed_seeds
+-                or self.engine.probes_as_prologue(addr))
++                or self.engine.probes_as_prologue(addr)
++                or (addr % 16 == 0 and self._after_function_end(addr)
++                    and self.engine.probes_as_function_body(addr)))
++
++    def _after_function_end(self, addr: int) -> bool:
++        """The bytes before addr are a ret, `ret n` or padding."""
++        before = self.image.read_bytes_at_va(addr - 3, 3)
++        return bool(before) and len(before) == 3 and (
++            before[2] in (0xC3, 0xCC, 0x90) or before[0] == 0xC2)
+ 
+     def run(self) -> bool:
+         """
+diff --git a/tools/disasm/functions.py b/tools/disasm/functions.py
+--- a/tools/disasm/functions.py
++++ b/tools/disasm/functions.py
+@@ -162,12 +162,40 @@
+         self._pass_seed_aliases()
+ 
+         self._build_alias_entries()
++        self._close_gap_alias_branches()
+ 
+         # Populate call graph
+         self._build_call_graph()
+ 
+         return len(self.functions)
+ 
++    def _close_gap_alias_branches(self) -> None:
++        """_close_alias_branches again, with the aliases themselves as bodies.
++
++        _build_alias_entries looks for the body a branch lands in among the
++        functions known before any alias was built. An alias in a gap (a
++        method only a vtable names) is a body like them once built, and a
++        piece cut from it can branch back into it. Loons' stream refill
++        0x001A4AE0 is one: the back-edge of its loop, at 0x001A4BA1 in the
++        piece 0x001A4B8B, went to a stub for 0x001A4B20, so a refill that had
++        a second buffer to fill returned without its epilogue, and its caller
++        walked on with the wrong registers. Go over every branch with all the
++        bodies there are, until nothing new turns up.
++        """
++        while True:
++            # The outermost bodies: aliases overlap what they sit in, and the
++            # lookup takes the nearest start.
++            bodies = []
++            for start, end in sorted((f.start, f.end) for f in self.functions.values()):
++                if not bodies or start >= bodies[-1][1]:
++                    bodies.append((start, end))
++            starts = [b[0] for b in bodies]
++            work = [(f.start, f.end) for f in self.functions.values()]
++            if not self._close_alias_branches(bodies, starts, work):
++                return
++            while self._build_alias_functions(bodies, starts):
++                pass
++
+     def _pass_gap_prologues(self, sections: List[SectionInfo]) -> bool:
+         """A function that starts right after a ret, with no padding between.
+ 

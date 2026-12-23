@@ -357,6 +357,75 @@ static void peek_guest(void)
     }
 }
 
+/* The game's clock, read at the vblank its frame was shown at.
+ *
+ * Loons moves everything by the milliseconds since its last frame, a float
+ * it measures itself (its clock object at 0x002F30A8, 0x0002C360, and a
+ * texture animation clock, 0x001AB1A0, both from QueryPerformanceCounter,
+ * 0x0001DBB5: rdtsc). On the console the read comes a fixed time after
+ * Swap's vblank, so at a steady 60 fps the step is 16.68 every frame. Here
+ * the wake from the vblank, the guest CPU's hand-over to the sound and
+ * streaming threads and the PC's own scheduler all fell in between: 6 to
+ * 31 ms for frames each shown for one vblank, and everything that moves
+ * jittered. So these reads get the time of the vblank Swap showed the last
+ * frame at. Two reads without a Swap between them (loading) get the clock
+ * as it runs; no reader sees it stand still or go back. Counted on the
+ * vblank timeline, which stands still while the options overlay is open.
+ * Other callers (0x000198E5, D3D, DirectSound) keep the plain counter. */
+static Uint64 swap_vblank;         /* the vblank of the last Swap */
+extern void sub_0001DBB5_gen(void);
+void sub_0001DBB5(void)
+{
+    static const uint32_t reader[] = { 0x0002BAE5u, 0x0002C38Eu, 0x0002C46Du, 0x001AB15Du, 0x001AB1ADu };
+    static Uint64 last[2];          /* the step clock's, the animation clock's */
+    uint32_t ret = MEM32(g_esp), out = MEM32(g_esp + 4);
+
+    for (size_t i = 0; i < SDL_arraysize(reader); i++) {
+        static uint64_t origin;     /* the plain counter at vblank 0: reads before it stay earlier */
+        Uint64 *l = &last[i >= 3], at, ticks;
+        if (ret != reader[i])
+            continue;
+        if (!epoch || !swap_vblank)
+            break;
+        if (!origin) {
+            Uint64 since = vblank_clock() - epoch;
+            origin = xbox_ReadTimeStampCounter() - since / 1000000000u * 733333333u
+                   - since % 1000000000u * 733333333u / 1000000000u;
+        }
+        at = swap_vblank * vblank_ns();
+        if (at <= *l) {
+            Uint64 now = vblank_clock();
+            at = now > epoch ? now - epoch : 0;
+            if (at <= *l)
+                at = *l + 1000;
+        }
+        *l = at;
+        ticks = origin + at / 1000000000u * 733333333u + at % 1000000000u * 733333333u / 1000000000u;
+        MEM32(out) = (uint32_t)ticks;
+        MEM32(out + 4) = (uint32_t)(ticks >> 32);
+        g_eax = 1;
+        g_esp += 4 + 4;
+        return;
+    }
+    sub_0001DBB5_gen();
+}
+
+/* LOONS_CLOCK_TRACE=1: the game's step, milliseconds (its clock object at
+ * 0x002F30A8, 0x0002C360), at every frame. */
+static void clock_trace(uint64_t frame)
+{
+    static int on = -1;
+    if (on < 0)
+        on = getenv("LOONS_CLOCK_TRACE") != NULL;
+    if (on) {
+        uint32_t bits = MEM32(0x002F30A8u);
+        float step;
+        memcpy(&step, &bits, sizeof step);
+        SDL_Log("clock: frame %llu vblank %llu step %.3f", (unsigned long long)frame,
+                (unsigned long long)current_vblank(), step);
+    }
+}
+
 /* D3DDevice_Present(pSourceRect, pDestRect, hDestWindowOverride,
  * pDirtyRegion) was Mad Dash's end of frame (3925 has no Swap). Loons'
  * 4531 ends a frame with D3DDevice_Swap(Flags), 0x0021A390, `ret 4`, as
@@ -379,7 +448,7 @@ void sub_0021A390(void)
     if (swap_interval > 0) {
         while (current_vblank() < last_vblank + (Uint64)swap_interval)
             wait_vblank_for(true);
-        last_vblank = current_vblank();
+        last_vblank = swap_vblank = current_vblank();
         if (!benchmark())
             loons_gfx_set_frame_time(epoch + last_vblank * vblank_ns() + loons_gfx_paused_ns());   /* real time */
     }
@@ -396,6 +465,7 @@ void sub_0021A390(void)
         }
     }
     n = loons_gfx_frame_count();
+    clock_trace(n);
     if (n <= 3)
         SDL_Log("d3d: Present, frame %llu", (unsigned long long)n);
     {
@@ -1409,7 +1479,11 @@ static void fill_draw_state(loons_draw *d, bool pretransformed)
          * 30: enabled), CONTROL1 (pitch << 16), FILTER, IMAGE_RECT. */
         const uint32_t *t = nv.tex[s];
         uint32_t api = nv.tex_api[s] ? st.tex[s] : 0;      /* a resource from SetTexture */
-        bool on = nv.tex_api[s] ? api != 0 : t[0] != 0 && t[1] != 0;
+        /* SetTexture(s, NULL) writes CONTROL0 = 0 and nothing else: the last
+         * texture's offset and format stay behind. Without the enable bit
+         * the shadow pass (0x0012C630, a triangle in plain 0xB0B0B0) was
+         * multiplied by a texel of whatever was drawn before: black. */
+        bool on = nv.tex_api[s] ? api != 0 : t[0] != 0 && t[1] != 0 && (t[3] & 0x40000000u);
         d->ff.color_op[s][0] = (int32_t)TS(s, TSS_COLOROP);
         d->ff.color_op[s][1] = (int32_t)TS(s, TSS_COLORARG1);
         d->ff.color_op[s][2] = (int32_t)TS(s, TSS_COLORARG2);
