@@ -211,6 +211,7 @@ if(EXISTS "${LOONS_GEN_DIR}/recomp_dispatch.c")
         src/guest/stream_wait.c
         src/guest/bink_diff.c
         src/guest/widescreen.c
+        src/guest/level_select.c
         src/guest/unlocks.c
         src/guest/logos.c)
     loons_force_include(loons_recomp "${CMAKE_CURRENT_SOURCE_DIR}/src/guest/loons_names.h")

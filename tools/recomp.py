@@ -201,11 +201,32 @@ def missed_targets(disasm_dir, xbe):
                 return len(list(md.disasm(image[o:o + 32], va, 4))) == 4
         return False
 
-    def taken_address(va):
-        """A function start that only a pointer leads to."""
+    def after_jump(va):
+        """The function whose span holds va, decoded from its start, comes to
+        va right after a jmp. A thunk ends in one, and the next function
+        follows it unpadded when it is on its boundary already: Loons'
+        0x000F7C80, after `jmp [eax + 0x28]`, was folded into the thunk, and
+        its vtable call failed all through the Toontonic V2 level."""
+        start = owner(va)
+        if start is None or va - start > 0x10000:
+            return False
+        for sec in info["sections"]:
+            if sec["va"] <= start < sec["va"] + sec["rsize"]:
+                o = sec["raw"] + start - sec["va"]
+                last = None
+                for last in md.disasm(image[o:o + va - start], start):
+                    pass
+                return (last is not None and last.mnemonic == "jmp"
+                        and last.address + last.size == va)
+        return False
+
+    def taken_address(va, pointer=True):
+        """A function start that only a pointer leads to. With pointer=False
+        va is a jump's target: there a jmp before it is no sign of a start,
+        only of an if's other branch (12 such in Loons)."""
         return (va % 16 == 0 and va not in starts and any(a <= va < b for a, b in code)
                 and (byte_at(va - 1) in (0xCC, 0x90, 0xC3) or byte_at(va - 3) == 0xC2
-                     or after_jump_table(info, image, va))
+                     or after_jump_table(info, image, va) or pointer and after_jump(va))
                 and decodes(va))
 
     missed = set()
@@ -242,7 +263,7 @@ def missed_targets(disasm_dir, xbe):
         # and padding: its stub returned non-zero and stopped the movie's
         # stream callbacks). A jump within a function is an ordinary branch.
         if x["type"] != "call" and inside(dst) and not (
-                owner(dst) != owner(src) and taken_address(dst)):
+                owner(dst) != owner(src) and taken_address(dst, pointer=False)):
             continue
         missed.add(dst)
     return sorted(missed)

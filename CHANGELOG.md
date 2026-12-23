@@ -30,6 +30,8 @@
   misread where a function began, or cut one in two, calls into it did
   nothing: among them the sound streams' refill, a weapon's model (which
   could freeze the attract demo) and the drawing of one kind of object.
+- **The Toontonic V2 level** was unwatchable: the camera never moved from
+  an empty corner, one of its functions being among those left out.
 - **Shadows were solid black**. They darken the ground to about 70 %, as on
   the Xbox. Anything else drawn without a texture took on the texture of
   whatever was drawn before it, too.

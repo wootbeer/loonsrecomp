@@ -6,7 +6,7 @@ settings, renderer, mixer, crash reports, Android project and the 48
 xboxrecomp patches (51 now), renamed for Loons (`LoonsRecomp`, `loonsrecomp.ini`,
 `LOONS_*`, `loons_*`). Facts about the game: `docs/loons-facts.md`.
 
-The USA `default.xbe` (IG-006, XDK 4531) recompiles (16,920 functions, 70
+The USA `default.xbe` (IG-006, XDK 4531) recompiles (16,929 functions, 70
 C files) and the whole thing builds and links on Linux. On the owner's
 clean disc image (an earlier one was damaged, `docs/loons-facts.md`) the
 title boots and draws: the Infogrames, WB, Warthog and intro movies, the
@@ -28,7 +28,9 @@ being opened.
   behind a switch's tables and closes loops cut in two. After changing it,
   compare `functions.json`, not only the stub count: that also falls when a
   real function is cut. The 42 targets still stubbed (`gen/recomp_stubs_unresolved.c`)
-  are all switch tables or strings read as code.
+  are all switch tables or strings read as code. A start only a pointer
+  leads to is also taken right after a `jmp` (a thunk's end); no other
+  pointer in the data sections leads to code that is not a function.
 - Hooks carried from Mad Dash are in `#if LOONS_PARKED` blocks, which
   `recomp.py` skips (`strip_parked`): they hook nothing until re-found in
   Loons and taken out. Comments inside them, and in the rest of
@@ -77,7 +79,9 @@ being opened.
 
 1. New `[ICALL] Failed to resolve VA` lines in play: add each to
    `tools/loons_seeds.json` as `"observed": true` and recompile.
-2. Play it with a controller on Windows: menus, a match, every level;
+2. Play it with a controller on Windows: menus, a match, every level (all
+   15 ran as the attract demo with no failed calls: `LOONS_LEVEL`,
+   `docs/loons-facts.md`, Levels; not yet as a match);
    compare with the console for missing effects (fog, lights; views
    drawn into textures go through SetRenderTarget, hooked, but no level
    played here used one) and sound (stream completion

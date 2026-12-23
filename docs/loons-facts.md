@@ -207,6 +207,25 @@ unattended: `LOONS_INPUT_SCRIPT="300:start:5,600:start:5,900:start:5,
 2650:4a:5,2900:a:5,3200:a:5,3500:a:5,3800:a:5,4100:a:5"` (one line, no
 spaces): in play from about frame 6000.
 
+## Levels
+
+The level id is 0x002E479C, an index into the folder names at 0x002E22D0:
+
+| id | folder under `Levels\` | id | folder | id | folder |
+|---|---|---|---|---|---|
+| 0 | h_house | 5 | jungle | 10 | G(r)eek Myths |
+| 1 | h_house2 | 6 | smash_n_grab | 11 | Glooniator |
+| 2 | barroom brawl | 7 | LicenceToLoon | 12 | toontonic |
+| 3 | HighLoon | 8 | planet_loons | 13 | Toontonic_V2 |
+| 4 | TempleOfLoon | 9 | 2001_Space_Loonacy | 14 | WBLot |
+
+The level select sets it (0x00085F68); the attract demo picks one of the
+first five at random (0x0006A465). Both then call 0x0006D530(8, menu), the
+front end's change to the match. `LOONS_LEVEL=n[,n...]` puts other ids
+there (`src/guest/level_select.c`): with `LOONS_INPUT_SCRIPT="300:start:5"`
+the demo, which starts at about frame 4200 and lasts some 1500 frames,
+plays any level unattended.
+
 ## The clock
 
 - Clock object 0x002F30A8: +0 the step in ms, +4 the total; updated by
