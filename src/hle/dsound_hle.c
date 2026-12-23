@@ -738,6 +738,43 @@ static int32_t doppler_pitch(int id, const float rel[3], float d)
     return (int32_t)nearbyint(4096.0 * log2((double)f));
 }
 
+/* Settings > Sound > Head size: the filters read at another speed, for a
+ * head larger or smaller than the one the Xbox's were measured on (Concept
+ * of Love's EarFilter::Resize): band limited, as loud at the bottom, the
+ * far ear's delay longer or shorter with it (at most 38 of the 64 samples
+ * the mixer keeps). Original: not touched. */
+static void fit_head(int head, float h[2][LOONS_HRTF_TAPS], float delay[2])
+{
+    static const float sizes[5] = { 0.84f, 0.92f, 1.0f, 1.09f, 1.18f };
+    static float w[LOONS_HRTF_TAPS][LOONS_HRTF_TAPS];
+    static int made = 2;                /* the size w is for */
+    float size;
+
+    if (head == 2 || head < 0 || head > 4)
+        return;
+    size = sizes[head];
+    if (made != head) {
+        float band = size < 1.0f ? size : 1.0f;
+        for (int n = 0; n < LOONS_HRTF_TAPS; n++)
+            for (int k = 0; k < LOONS_HRTF_TAPS; k++) {
+                float x = 3.14159265f * band * ((float)n / size - (float)k);
+                w[n][k] = (fabsf(x) < 1e-4f ? 1.0f : sinf(x) / x) * band / size;
+            }
+        made = head;
+    }
+    for (int ear = 0; ear < 2; ear++) {
+        float from[LOONS_HRTF_TAPS];
+        memcpy(from, h[ear], sizeof from);
+        for (int n = 0; n < LOONS_HRTF_TAPS; n++) {
+            float sum = 0.0f;
+            for (int k = 0; k < LOONS_HRTF_TAPS; k++)
+                sum += from[k] * w[n][k];
+            h[ear][n] = sum;
+        }
+        delay[ear] = floorf(delay[ear] * size + 0.5f);
+    }
+}
+
 static void apply_3d(int id)
 {
     float rel[3], right[3], d, g, x = 0.0f, l, r;
@@ -802,6 +839,7 @@ static void apply_3d(int id)
             if (surround)
                 back = back_share(az, el, d);
             hrtf_filters(az, el, hrtf_scale(), surround, h, delay);
+            fit_head(loons_settings_get()->audio_head, h, delay);
             loons_voice_set_3d_hrtf(id, g, h, delay, sqrtf(1.0f - back), sqrtf(back));
         }
         return;

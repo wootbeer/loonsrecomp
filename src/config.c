@@ -26,7 +26,7 @@ char loons_log_file[LOONS_PATH_MAX];
 static loons_settings settings = { .render_scale2 = 2, .msaa = 1, .aspect = LOONS_ASPECT_4_3, .fit = LOONS_FIT_BARS,
                                   .master_volume = 100, .gpu_vertex = true, .gpu_fixed = true,
                                   .lsfg_multiplier = 1, .anisotropy = 1, .mouse_aim = true, .mouse_speed = 100,
-                                  .skip_logos = true, .local_multiplayer = true, .touch_size = 100, .touch_opacity = 30, .vibration = 100, .hrtf = true, .depth_reversed = LOONS_DEPTH_REVERSED_DEFAULT, .pic_contrast = 100,
+                                  .skip_logos = true, .local_multiplayer = true, .touch_size = 100, .touch_opacity = 30, .vibration = 100, .hrtf = true, .audio_head = 2, .depth_reversed = LOONS_DEPTH_REVERSED_DEFAULT, .pic_contrast = 100,
                                   .pic_gamma = 100, .pic_saturation = 100 };
 
 loons_settings *loons_settings_get(void)
@@ -283,6 +283,8 @@ static bool load_setting(loons_config *cfg, const char *line, const char *value)
             settings.hrtf = SDL_atoi(value) != 0;
         else if (strcmp(line, "audio_night") == 0)
             settings.audio_night = strcmp(value, "low") == 0 ? 1 : strcmp(value, "high") == 0 ? 2 : 0;
+        else if (strcmp(line, "audio_head") == 0)
+            settings.audio_head = clamp_int(SDL_atoi(value), 0, 4);
         else
             return false;
     }
@@ -341,7 +343,8 @@ static int config_text(const loons_config *cfg, char *text, size_t cap)
                  "picture_saturation=%d\n"
                  "audio_3d=%s\n"
                  "audio_hrtf=%d\n"
-                 "audio_night=%s\n",
+                 "audio_night=%s\n"
+                 "audio_head=%d\n",
                  cfg->game_dir, settings.render_scale2 / 2.0, settings.msaa,
                  settings.aspect == LOONS_ASPECT_16_9 ? "16:9" : settings.aspect == LOONS_ASPECT_21_9 ? "21:9" : "4:3",
                  settings.fit == LOONS_FIT_STRETCH ? "stretch" : settings.fit == LOONS_FIT_ZOOM ? "zoom" : "bars",
@@ -364,7 +367,8 @@ static int config_text(const loons_config *cfg, char *text, size_t cap)
                  settings.pic_saturation, settings.audio_out == LOONS_AUDIO_HEADPHONES ? "headphones"
                  : settings.audio_out == LOONS_AUDIO_MONO ? "mono"
                  : settings.audio_out == LOONS_AUDIO_SURROUND ? "surround" : "speakers",
-                 settings.hrtf, settings.audio_night == 2 ? "high" : settings.audio_night == 1 ? "low" : "off");
+                 settings.hrtf, settings.audio_night == 2 ? "high" : settings.audio_night == 1 ? "low" : "off",
+                 settings.audio_head);
     if (n < 0 || (size_t)n >= cap)
         return -1;
     return n + (int)loons_input_save(text + n, cap - (size_t)n);

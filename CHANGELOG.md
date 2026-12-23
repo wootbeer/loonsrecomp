@@ -11,6 +11,8 @@
 - **Mono output** (Settings, Audio), besides stereo, headphones and 5.1.
 - **Night mode** (Settings, Sound): Low or High brings loud moments down
   and quiet ones up, for playing at low volume. Off by default.
+- **Head size** (Settings, Sound): fits the 3D sound to a smaller or larger
+  head, mostly for headphones. The default is the Xbox's own.
 
 ### Changed
 
