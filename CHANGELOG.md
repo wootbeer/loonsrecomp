@@ -32,6 +32,9 @@
   could freeze the attract demo) and the drawing of one kind of object.
 - **The Toontonic V2 level** was unwatchable: the camera never moved from
   an empty corner, one of its functions being among those left out.
+- **"Press START to continue" over the arcade's high scores** after every
+  arcade game: the game, back at its menus, took the controller for
+  unplugged.
 - **Shadows were solid black**. They darken the ground to about 70 %, as on
   the Xbox. Anything else drawn without a texture took on the texture of
   whatever was drawn before it, too.

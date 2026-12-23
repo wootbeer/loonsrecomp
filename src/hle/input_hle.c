@@ -59,6 +59,12 @@
  * its player's controller from an insertion; one present from the very first
  * query is never taken up. */
 #define ENUMERATION_MS 1000
+/* The same after the game reboots itself (back to the menus from a match or
+ * an arcade game). The console spends that second loading; here the menu it
+ * returns to is up sooner, and would take the controller for unplugged:
+ * "Press START to continue" over the arcade's high scores. */
+#define REBOOT_ENUMERATION_MS 50
+static uint32_t enumeration_ms = ENUMERATION_MS;
 
 #define PORTS 4
 
@@ -234,7 +240,7 @@ static uint32_t connected_mask(void)
  * connected: "6000:2a:6" is player 2's A. Menu keys go to the window as
  * key events, for the options menu: kf1 kup kdown kleft kright kenter kesc,
  * timed in milliseconds from the first frame shown ("3000:kf1:50"). */
-#define SCRIPT_MAX 32
+#define SCRIPT_MAX 512
 static struct { uint64_t at, len; int port; char button[8]; bool down, up; } script[SCRIPT_MAX];
 static int script_len = -1;
 
@@ -267,7 +273,8 @@ static void load_script(void)
         if (v) v++;
     }
     if (script_len)
-        SDL_Log("input: %d scripted presses", script_len);
+        SDL_Log("input: %d scripted presses%s", script_len,
+                v && *v ? ", the rest left out (malformed, or too many)" : "");
 }
 
 static void apply_script(int port, pad_state *s)
@@ -475,7 +482,7 @@ static uint32_t visible_mask(void)
 {
     if (!init_ms)
         init_ms = SDL_GetTicks();
-    return SDL_GetTicks() - init_ms >= ENUMERATION_MS ? connected_mask() : 0;
+    return SDL_GetTicks() - init_ms >= enumeration_ms ? connected_mask() : 0;
 }
 
 /* Bring the device-type table's masks up to date; returns the current one. */
@@ -678,4 +685,5 @@ void loons_input_reboot(void)
     memset(last, 0, sizeof last);
     memset(records, 0, sizeof records);
     init_ms = 0;
+    enumeration_ms = REBOOT_ENUMERATION_MS;
 }

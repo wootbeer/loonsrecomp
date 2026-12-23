@@ -207,6 +207,17 @@ unattended: `LOONS_INPUT_SCRIPT="300:start:5,600:start:5,900:start:5,
 2650:4a:5,2900:a:5,3200:a:5,3500:a:5,3800:a:5,4100:a:5"` (one line, no
 spaces): in play from about frame 6000.
 
+The main menu's reel: 1up, 4up, Arcade, Special Features, Options (Down
+goes on; it takes presses from about frame 1200). Arcade is the seven
+"supergizmos" on their own (Funky Disco, Bully Bikes, Temple Run, Alien
+Invasion, Sub Warz, Spy Hawk, Under Siege, in that order; the cheat Unlock
+extras opens them): `1300:down:5,1500:down:5`, A at 1700, 1950, 2200 and
+2450, Right n times from 2900, 100 frames apart, then A. The screen's
+choice, 0x0007C9E0, sets the level the minigame is in, its index
+(0x002F5AA8) and "minigame only" (0x002F2C51). In a match an ACME script
+can start one. Leaving a minigame reboots the title (HalReturnToFirmware
+with launch data) into the menus.
+
 ## Levels
 
 The level id is 0x002E479C, an index into the folder names at 0x002E22D0:
