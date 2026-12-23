@@ -235,7 +235,17 @@ first five at random (0x0006A465). Both then call 0x0006D530(8, menu), the
 front end's change to the match. `LOONS_LEVEL=n[,n...]` puts other ids
 there (`src/guest/level_select.c`): with `LOONS_INPUT_SCRIPT="300:start:5"`
 the demo, which starts at about frame 4200 and lasts some 1500 frames,
-plays any level unattended.
+plays any level unattended. Not together with wins in a 1up challenge: a
+level the challenge does not list has no next one (0x00011A40), and after
+the reboot the title opens `Packed_Aligned\Packed_HOD.dat` without the
+level's folder and crashes.
+
+`LOONS_WIN=n` makes player 1 win each match after n frames of play: the
+match (`this` 0x002E20E8) checks each frame for a last one standing
+(0x00013CB0) and calls 0x00013760(winner): +0x34 = 1 (2: player 1 lost),
++0x38 the winner. The end screen hands it to 0x00011A80, which goes to the
+challenge's next level or unlocks (0x00066E00). Each win saves and reboots
+the title.
 
 ## The clock
 

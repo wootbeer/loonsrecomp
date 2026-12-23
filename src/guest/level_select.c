@@ -41,3 +41,44 @@ void sub_0006D530_enter(void)
     SDL_Log("level: LOONS_LEVEL starts %lu, %s", level,
             (const char *)XBOX_PTR(MEM32(LEVEL_NAMES + 4u * (uint32_t)level)));
 }
+
+/*
+ * LOONS_WIN=n: player 1 wins a match after n frames of play, for testing
+ * what follows (the summary, the unlocks, the save). 0x00013CB0, the
+ * match's check for a last one standing, runs each frame of play; on a win
+ * it calls 0x00013760(winner), as we do here in its place.
+ */
+
+#define THE_GAME        0x002F3110u     /* -> +0xB8: -> the four players */
+#define FRONT_PLAYER    (0x002F58F8u + 0x184u)  /* player 1's slot (0x00067E40) */
+#define MATCH_RESULT    0x34u           /* 0 while in play */
+
+extern void sub_00013760(void);         /* thiscall(winner), ret 4 */
+
+void sub_00013CB0_enter(void)
+{
+    static int after = -1, frames;
+    uint32_t match = g_ecx, winner;
+
+    if (after < 0) {
+        const char *e = getenv("LOONS_WIN");
+        after = e ? atoi(e) : 0;
+    }
+    if (after <= 0)
+        return;
+    if (MEM32(match + MATCH_RESULT) != 0) {
+        frames = 0;
+        return;
+    }
+    if (++frames < after)
+        return;
+    frames = 0;
+    winner = MEM32(MEM32(MEM32(THE_GAME) + 0xB8u) + 4u * MEM32(FRONT_PLAYER));
+    if (!winner)
+        return;
+    SDL_Log("level: LOONS_WIN, player 1 wins level %u", MEM32(LEVEL_ID));
+    PUSH32(g_esp, winner);
+    PUSH32(g_esp, 0u);
+    sub_00013760();
+    g_ecx = match;
+}

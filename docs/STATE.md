@@ -83,7 +83,8 @@ being opened.
    15 ran as the attract demo with no failed calls: `LOONS_LEVEL`,
    `docs/loons-facts.md`, Levels; 5-14 also as an unattended 1up match,
    three of them looked at up to the restart question; all seven arcade
-   minigames too, `docs/loons-facts.md`, Menus; still to do: winning a match);
+   minigames too, `docs/loons-facts.md`, Menus; and 17 wins
+   in a row through the challenges, with their saves and unlocks: `LOONS_WIN`);
    compare with the console for missing effects (fog, lights; views
    drawn into textures go through SetRenderTarget, hooked, but no level
    played here used one) and sound (stream completion
