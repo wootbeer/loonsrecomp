@@ -88,7 +88,8 @@ def apply_patches(again=False):
             warned = True
         if subprocess.run(["git", "apply", patch], cwd=XBOXRECOMP).returncode != 0:
             fail(f"could not apply {name} to external/xboxrecomp; reset it with "
-                 "`git -C external/xboxrecomp checkout -- .` and try again")
+                 "`git -C external/xboxrecomp checkout -- .` and "
+                 "`git -C external/xboxrecomp clean -fd`, then try again")
         print(f"applied {name}")
 
 

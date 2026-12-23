@@ -173,7 +173,8 @@ if(EXISTS "${LOONS_GEN_DIR}/recomp_dispatch.c")
                 RESULT_VARIABLE failed)
             if(failed)
                 message(FATAL_ERROR "Could not apply ${patch} to external/xboxrecomp. "
-                    "Reset it with: git -C external/xboxrecomp checkout -- .")
+                    "Reset it with: git -C external/xboxrecomp checkout -- . "
+                    "and: git -C external/xboxrecomp clean -fd")
             endif()
             message(STATUS "Loons Recomp: applied ${patch}")
         endif()

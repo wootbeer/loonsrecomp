@@ -24,9 +24,11 @@ being opened.
   sweep. `tools/loons_seeds.json`: the functions only reached through
   pointers that the sweep missed (none left unresolved in the first 200 s);
   patch 0049 keeps an observed seed the sweep had already fallen back into
-  step at, and 0051 finds starts it was out of phase at and closes loops
-  cut in two. The 42 targets still stubbed (`gen/recomp_stubs_unresolved.c`)
-  are all switch tables read as code.
+  step at, and 0051 (as corrected in Orta Recomp, its 0050) keeps a start
+  behind a switch's tables and closes loops cut in two. After changing it,
+  compare `functions.json`, not only the stub count: that also falls when a
+  real function is cut. The 42 targets still stubbed (`gen/recomp_stubs_unresolved.c`)
+  are all switch tables or strings read as code.
 - Hooks carried from Mad Dash are in `#if LOONS_PARKED` blocks, which
   `recomp.py` skips (`strip_parked`): they hook nothing until re-found in
   Loons and taken out. Comments inside them, and in the rest of

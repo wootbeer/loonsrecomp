@@ -86,6 +86,7 @@ every file the reset removes came from those patches:
 ```bash
 git -C external/xboxrecomp checkout -- .
 git -C external/xboxrecomp clean -fd
+git -C external/xboxrecomp clean -fd
 ```
 
 ## 5. Run
