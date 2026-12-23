@@ -150,6 +150,9 @@ The sound path as the console has it (checked offline, not by ear):
   (0x0024C138) commits nothing. Loons defers all the listener's settings
   and commits at the end of its update (0x001A0A30, every frame of a
   match); of its sounds' SetPosition calls 98 in 100 apply at once.
+- Loudness in a match, stereo, over a moment (10 ms up, 400 ms down):
+  median -26.5 and -26.1 dB in two levels, the music alone -28.4. Night
+  mode's middle (mixer.c, NIGHT_MIDDLE) is -26.
 - Level music: each cue (music\general\expectant 1-8, tension, pickup,
   win, loss, hit; the level's jingles) is an object loaded at level start
   by 0x001A82E0, each with its own ADPCM stereo stream (126 in Draculoon's

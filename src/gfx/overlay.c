@@ -41,7 +41,7 @@ static bool loons_gfx_lsfg_active(void) { return false; }
 #endif
 
 enum { ITEM_SCALE, ITEM_MSAA, ITEM_ANISO, ITEM_ASPECT, ITEM_HUD, ITEM_FIT, ITEM_SOFT, ITEM_VSYNC, ITEM_RATE, ITEM_VOLUME,
-       ITEM_FPS, ITEM_VSH, ITEM_FVF, ITEM_INTERP, ITEM_LSMODE, ITEM_LSDLL, ITEM_LOGOS, ITEM_LAUNCHER, ITEM_MULTI, ITEM_ASSIGN, ITEM_RUMBLE, ITEM_3D, ITEM_HRTF,
+       ITEM_FPS, ITEM_VSH, ITEM_FVF, ITEM_INTERP, ITEM_LSMODE, ITEM_LSDLL, ITEM_LOGOS, ITEM_LAUNCHER, ITEM_MULTI, ITEM_ASSIGN, ITEM_RUMBLE, ITEM_3D, ITEM_HRTF, ITEM_NIGHT,
        ITEM_TOUCH, ITEM_TOUCH_SIZE, ITEM_TOUCH_ALPHA, ITEM_CHARS, ITEM_LEVELS, ITEM_ABOUT, ITEM_CONTROLS, ITEM_CLOSE, ITEM_QUIT,
        /* the launcher's own */
        ITEM_START, ITEM_PICK, ITEM_GPU, ITEM_GPUDRV, ITEM_FULLSCREEN, ITEM_EXIT,
@@ -87,7 +87,7 @@ static const int display_launcher[] = { ITEM_SCALE, ITEM_MSAA, ITEM_ANISO, ITEM_
 #endif
 static const int picture_items[] = { ITEM_PIC_LOOK, ITEM_PIC_BRIGHT, ITEM_PIC_CONTRAST, ITEM_PIC_GAMMA, ITEM_PIC_SAT,
                                      ITEM_PIC_RESET, ITEM_BACK };
-static const int sound_items[] = { ITEM_VOLUME, ITEM_3D, ITEM_HRTF, ITEM_BACK };
+static const int sound_items[] = { ITEM_VOLUME, ITEM_NIGHT, ITEM_3D, ITEM_HRTF, ITEM_BACK };
 /* Not offered: a movie framing choice (its Bink movies are not marked for
  * the renderer) and shadow-map size (its shadows are stencil volumes). */
 static const int gameplay_items[] = { ITEM_LOGOS, ITEM_LAUNCHER, ITEM_MULTI, ITEM_ASSIGN, ITEM_RUMBLE, ITEM_BACK };
@@ -456,6 +456,7 @@ static void change(int dir)
 #endif
         break;
     case ITEM_HRTF:   s->hrtf = !s->hrtf; break;
+    case ITEM_NIGHT:  s->audio_night = (s->audio_night + 3 + dir) % 3; break;
     case ITEM_FPS:    s->show_fps = !s->show_fps; break;
     case ITEM_VSH:    s->gpu_vertex = !s->gpu_vertex; break;
     case ITEM_FVF:    s->gpu_fixed = !s->gpu_fixed; break;
@@ -1084,6 +1085,11 @@ static float value_of(int item, char *v, size_t n)
         break;
     }
     case ITEM_HRTF:   snprintf(v, n, "%s", s->hrtf ? "On" : "Off"); break;
+    case ITEM_NIGHT: {
+        static const char *levels[] = { "Off", "Low", "High" };
+        snprintf(v, n, "%s", levels[SDL_clamp(s->audio_night, 0, 2)]);
+        break;
+    }
     case ITEM_VSH:    snprintf(v, n, "%s", s->gpu_vertex ? "GPU" : "CPU"); break;
     case ITEM_FVF:    snprintf(v, n, "%s", s->gpu_fixed ? "GPU" : "CPU"); break;
     case ITEM_INTERP: {
@@ -1158,6 +1164,7 @@ static const char *label_of(int item)
     case ITEM_TOUCH_ALPHA: return "Touch opacity";
     case ITEM_3D:     return "Output";
     case ITEM_HRTF:   return "3D sound";
+    case ITEM_NIGHT:  return "Night mode";
     case ITEM_VSH:    return "Vertex programs";
     case ITEM_FVF:    return "Fixed function";
     case ITEM_INTERP: return "Frame gen.";
@@ -1228,6 +1235,7 @@ static const char *help_of(int item)
         if (loons_settings_get()->hrtf)
             return "3D Filter";
         return loons_settings_get()->audio_out == LOONS_AUDIO_SURROUND ? "Panned around the speakers." : "A plain left/right pan.";
+    case ITEM_NIGHT:  return "Evens out loud and quiet.";
     case ITEM_VSH:    return "GPU is faster.";
     case ITEM_FVF:    return "GPU is faster.";
     case ITEM_INTERP: {
@@ -1271,7 +1279,7 @@ static const char *help_of(int item)
     case ITEM_CONTROLS:    return "Keys, pad and mouse.";
     case ITEM_GO_DISPLAY:  return "Resolution, aspect, window.";
     case ITEM_GO_PICTURE:  return "CRT look, brightness, color.";
-    case ITEM_GO_SOUND:    return "Volume, stereo or 5.1.";
+    case ITEM_GO_SOUND:    return "Volume, speakers, night mode.";
     case ITEM_GO_GAMEPLAY: return "Logos, launcher, players.";
     case ITEM_GO_ADVANCED: return "Frame generation and more.";
     case ITEM_GO_TOUCH:    return "On-screen buttons: when, size.";

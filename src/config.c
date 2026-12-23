@@ -281,6 +281,8 @@ static bool load_setting(loons_config *cfg, const char *line, const char *value)
                                : strcmp(value, "surround") == 0 ? LOONS_AUDIO_SURROUND : LOONS_AUDIO_STEREO;
         else if (strcmp(line, "audio_hrtf") == 0)
             settings.hrtf = SDL_atoi(value) != 0;
+        else if (strcmp(line, "audio_night") == 0)
+            settings.audio_night = strcmp(value, "low") == 0 ? 1 : strcmp(value, "high") == 0 ? 2 : 0;
         else
             return false;
     }
@@ -338,7 +340,8 @@ static int config_text(const loons_config *cfg, char *text, size_t cap)
                  "picture_gamma=%d\n"
                  "picture_saturation=%d\n"
                  "audio_3d=%s\n"
-                 "audio_hrtf=%d\n",
+                 "audio_hrtf=%d\n"
+                 "audio_night=%s\n",
                  cfg->game_dir, settings.render_scale2 / 2.0, settings.msaa,
                  settings.aspect == LOONS_ASPECT_16_9 ? "16:9" : settings.aspect == LOONS_ASPECT_21_9 ? "21:9" : "4:3",
                  settings.fit == LOONS_FIT_STRETCH ? "stretch" : settings.fit == LOONS_FIT_ZOOM ? "zoom" : "bars",
@@ -361,7 +364,7 @@ static int config_text(const loons_config *cfg, char *text, size_t cap)
                  settings.pic_saturation, settings.audio_out == LOONS_AUDIO_HEADPHONES ? "headphones"
                  : settings.audio_out == LOONS_AUDIO_MONO ? "mono"
                  : settings.audio_out == LOONS_AUDIO_SURROUND ? "surround" : "speakers",
-                 settings.hrtf);
+                 settings.hrtf, settings.audio_night == 2 ? "high" : settings.audio_night == 1 ? "low" : "off");
     if (n < 0 || (size_t)n >= cap)
         return -1;
     return n + (int)loons_input_save(text + n, cap - (size_t)n);
@@ -438,7 +441,7 @@ done:
 static const struct { const char *alias, *key; } aliases[] = {
     { "scale", "render_scale" }, { "resolution", "render_scale" }, { "output", "audio_3d" },
     { "audio_out", "audio_3d" }, { "hrtf", "audio_hrtf" }, { "volume", "master_volume" },
-    { "interp", "frame_interp" }, { "fps", "show_fps" },
+    { "night", "audio_night" }, { "interp", "frame_interp" }, { "fps", "show_fps" },
 };
 
 /* A command line's setting name as the file's key: false if it is none of

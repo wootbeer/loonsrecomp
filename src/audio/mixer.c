@@ -882,6 +882,80 @@ static void chain(float bins[][COLUMNS], int frames)
     }
 }
 
+/* Night mode: how loud the mix has been over a moment is brought towards a
+ * middle level, quiet up and loud down (Concept of Love's Evener). On the
+ * final speaker mix, a block of 96 frames (2 ms) at a time: nothing is held
+ * back, and a block's own peak is known before it is played: where the gain
+ * would take it past 0.98 it comes down over the block's first 16 samples
+ * (what is over full scale in those is clamped as ever). The middle is
+ * Loons' own mix in a match (docs/loons-facts.md), which therefore stays
+ * about as loud as it is. */
+#define NIGHT_BLOCK  96
+#define NIGHT_MIDDLE -26.0f     /* dB, the stereo fold's mean power */
+
+static float night_power, night_gain = 1.0f;
+
+static float night_want(float level, int strength)
+{
+    float share = strength >= 2 ? 0.7f : 0.45f, most = strength >= 2 ? 12.0f : 6.0f;
+    float up = (NIGHT_MIDDLE - level) * share;
+
+    if (up > most)
+        up = most;
+    if (up > 0.0f) {                    /* what is all but silent stays so */
+        float in = (level + 65.0f) / 15.0f;
+        up *= in < 0.0f ? 0.0f : in > 1.0f ? 1.0f : in;
+    }
+    return powf(10.0f, up / 20.0f);
+}
+
+static void night_block(float *out, int frames, int chs, int strength)
+{
+    const float k = 0.70710678f, sec = (float)frames / LOONS_MIX_RATE;
+    float power = 0.0f, peak = 0.0f, want, to;
+    int glide;
+
+    for (int i = 0; i < frames; i++) {
+        const float *f = out + i * chs;
+        float l = f[0], r = f[1];
+        if (chs >= 6) {
+            l += k * (f[LOONS_BIN_FRONT_CENTER] + f[LOONS_BIN_BACK_LEFT]);
+            r += k * (f[LOONS_BIN_FRONT_CENTER] + f[LOONS_BIN_BACK_RIGHT]);
+        }
+        power += 0.5f * (l * l + r * r);
+        for (int c = 0; c < chs; c++)
+            if (fabsf(f[c]) > peak)
+                peak = fabsf(f[c]);
+    }
+    power /= (float)frames;
+    night_power += (power - night_power) * (1.0f - expf(-sec / (power > night_power ? 0.010f : 0.400f)));
+    want = strength ? night_want(10.0f * log10f(night_power + 1e-12f), strength) : 1.0f;
+    to = night_gain + (want - night_gain) * (1.0f - expf(-sec / (want < night_gain ? 0.005f : 0.150f)));
+    if (!strength && fabsf(to - 1.0f) < 0.001f)
+        to = 1.0f;                      /* turned off: glided back, then out of the way */
+    if (strength && peak * to > 0.98f)
+        to = 0.98f / peak;
+    glide = to < night_gain && frames > 16 ? 16 : frames;
+    for (int i = 0; i < frames; i++) {
+        float g = i < glide ? night_gain + (to - night_gain) * (float)(i + 1) / (float)glide : to;
+        for (int c = 0; c < chs; c++)
+            out[i * chs + c] *= g;
+    }
+    night_gain = to;
+}
+
+static void night(float *out, int frames, int chs)
+{
+    int strength = loons_settings_get()->audio_night;
+
+    if (!strength && night_gain == 1.0f) {
+        night_power = 0.0f;
+        return;
+    }
+    for (int i = 0; i < frames; i += NIGHT_BLOCK)
+        night_block(out + i * chs, frames - i < NIGHT_BLOCK ? frames - i : NIGHT_BLOCK, chs, strength);
+}
+
 /* frames of chs floats (2 or 6). */
 static void mix_block(float *out, int frames, int chs)
 {
@@ -956,6 +1030,7 @@ static void mix_block(float *out, int frames, int chs)
         }
     }
     SDL_UnlockMutex(lock);
+    night(out, frames, chs);
 
     for (int i = 0; i < frames * chs; i++) {
         float x = out[i];

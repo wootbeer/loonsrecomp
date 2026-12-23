@@ -64,6 +64,7 @@ typedef struct loons_settings {
     int  pic_saturation;    /* 0..200 % */
     int  audio_out;         /* LOONS_AUDIO_*: stereo; headphones (with hrtf off, a model head);
                                or 5.1, 3D sounds around four speakers (mixer.c) */
+    int  audio_night;       /* night mode: 0 off, 1 low, 2 high (mixer.c) */
     bool hrtf;              /* 3D sounds through the Xbox's HRTF filters (on 5.1 shared front and
                                back), else a pan, the model head or the corners (dsound_hle.c) */
 } loons_settings;
