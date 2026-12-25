@@ -271,8 +271,8 @@ bool loons_assets_import_iso(const char *iso_path, const char *dst_dir,
                            loons_game_check *check, char *err, size_t err_len)
 {
     import_ctx c;
-    char staging[LOONS_PATH_MAX], xbe_path[LOONS_PATH_MAX];
-    bool ok = false;
+    char staging[LOONS_PATH_MAX], old[LOONS_PATH_MAX], xbe_path[LOONS_PATH_MAX];
+    bool ok = false, had;
 
     memset(&c, 0, sizeof c);
     memset(check, 0, sizeof *check);
@@ -329,12 +329,35 @@ bool loons_assets_import_iso(const char *iso_path, const char *dst_dir,
     if (!loons_xiso_walk(c.iso, extract_cb, &c, err, err_len) || c.failed)
         goto done;
 
-    remove_tree(dst_dir);
-    if (!SDL_RenamePath(staging, dst_dir)) {
-        snprintf(err, err_len, "cannot move the game into %s: %s", dst_dir, SDL_GetError());
+    /* All of it checked before the copy already there is touched, and that
+     * one kept aside until the new one is in its place. */
+    if (!loons_assets_check_dir(staging, check, err, err_len)) {
+        char *at = strstr(err, staging);    /* a folder about to go: name the image */
+        if (at) {
+            char rest[1024];
+            SDL_strlcpy(rest, at + strlen(staging), sizeof rest);
+            snprintf(at, err_len - (size_t)(at - err), "%s%s", iso_path, rest);
+        }
         goto done;
     }
-    ok = loons_assets_check_dir(dst_dir, check, err, err_len);
+    snprintf(old, sizeof old, "%s.old", dst_dir);
+    had = SDL_GetPathInfo(dst_dir, NULL);
+    if (had) {
+        remove_tree(old);
+        if (!SDL_RenamePath(dst_dir, old)) {
+            snprintf(err, err_len, "cannot replace the game in %s: %s", dst_dir, SDL_GetError());
+            goto done;
+        }
+    }
+    if (!SDL_RenamePath(staging, dst_dir)) {
+        snprintf(err, err_len, "cannot move the game into %s: %s", dst_dir, SDL_GetError());
+        if (had)
+            SDL_RenamePath(old, dst_dir);
+        goto done;
+    }
+    if (had)
+        remove_tree(old);
+    ok = true;
 
 done:
     loons_xiso_close(c.iso);
