@@ -53,6 +53,26 @@ static LPWSTR default_id(IMMDeviceEnumerator *all)
     return id;
 }
 
+static LPWSTR tried;                /* the default device at the last start (its thread, then the main one) */
+
+bool loons_spatial_device_changed(void)
+{
+    bool com = SUCCEEDED(CoInitializeEx(NULL, COINIT_MULTITHREADED));   /* or already, as SDL has it */
+    IMMDeviceEnumerator *all = NULL;
+    LPWSTR now = NULL;
+    bool other;
+
+    if (SUCCEEDED(CoCreateInstance(&clsid_devices, NULL, CLSCTX_ALL, &iid_devices, (void **)&all))) {
+        now = default_id(all);
+        IMMDeviceEnumerator_Release(all);
+    }
+    other = now && (!tried || wcscmp(now, tried) != 0);
+    CoTaskMemFree(now);
+    if (com)
+        CoUninitialize();
+    return other;
+}
+
 static ISpatialAudioObjectRenderStream *open_stream(IMMDeviceEnumerator *all, HANDLE event)
 {
     IMMDevice *dev = NULL;
@@ -161,6 +181,8 @@ static int SDLCALL spatial_main(void *unused)
 
     (void)unused;
     ok = event && SUCCEEDED(CoCreateInstance(&clsid_devices, NULL, CLSCTX_ALL, &iid_devices, (void **)&all));
+    CoTaskMemFree(tried);
+    tried = all ? default_id(all) : NULL;
     ok = ok && (id = default_id(all)) != NULL && (s = open_stream(all, event)) != NULL;
     for (int c = 0; ok && c < CHANNELS; c++)
         ok = SUCCEEDED(ISpatialAudioObjectRenderStream_ActivateSpatialAudioObject(s, speakers[c], &obj[c]));

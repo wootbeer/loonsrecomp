@@ -15,5 +15,7 @@ bool loons_spatial_start(void (*fill)(float *buf, int frames));
 void loons_spatial_stop(void);
 /* It has stopped by itself: its device went, or another is the default. */
 bool loons_spatial_ended(void);
+/* The default device is another one than at the last start (main thread). */
+bool loons_spatial_device_changed(void);
 
 #endif

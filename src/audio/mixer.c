@@ -1290,6 +1290,34 @@ void loons_mixer_poll(void)
         SDL_UnlockMutex(out_lock);
     }
 #endif
+    /* Every 2 s, less often while it fails: a device since there was none (started with the headphones
+     * off, say), or another one since spatial sound was not to be had.
+     * SDL moves a stream it has open to a new default by itself. */
+    {
+        static Uint64 next, wait = 2000;
+        bool again = false;
+
+        if (!out_lock || SDL_GetTicks() < next)
+            return;
+        if (pacer) {
+            int n = 0;
+            if (SDL_WasInit(SDL_INIT_AUDIO) || SDL_InitSubSystem(SDL_INIT_AUDIO))
+                SDL_free(SDL_GetAudioPlaybackDevices(&n));
+            again = n > 0;
+        }
+#ifdef _WIN32
+        if (!spatial && loons_settings_get()->audio_out == LOONS_AUDIO_SPATIAL)
+            again = again || loons_spatial_device_changed();
+#endif
+        if (again) {
+            SDL_LockMutex(out_lock);
+            stop_output();
+            start_output();
+            SDL_UnlockMutex(out_lock);
+        }
+        wait = again && pacer ? SDL_min(wait * 2, 60000) : 2000;
+        next = SDL_GetTicks() + wait;
+    }
 }
 
 bool loons_mixer_init(void)
