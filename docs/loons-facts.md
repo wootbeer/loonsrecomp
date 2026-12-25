@@ -225,9 +225,16 @@ Invasion, Sub Warz, Spy Hawk, Under Siege, in that order; the cheat Unlock
 extras opens them): `1300:down:5,1500:down:5`, A at 1700, 1950, 2200 and
 2450, Right n times from 2900, 100 frames apart, then A. The screen's
 choice, 0x0007C9E0, sets the level the minigame is in, its index
-(0x002F5AA8) and "minigame only" (0x002F2C51). In a match an ACME script
-can start one. Leaving a minigame reboots the title (HalReturnToFirmware
+(0x002F5AA8) and "minigame only" (0x002F2C51). Leaving one reboots the title (HalReturnToFirmware
 with launch data) into the menus.
+
+In a match, levels 0-13 have theirs as an object at [0x002FD074], its state
+at +0x1C: 0 not armed, 1 armed, 2 starting, 3 the set-up scene, 4 played, 5
+its end, 6 done (the match goes on). The level's ACME script starts it by
+0x00174180(_, player), with the player's meter (+0x344) over 198 of 200 and
+another player's not empty. `LOONS_GIZMO=n` starts it for player 1 after n
+frames of play (with a small n the match's "Action!" stays over it). All 14
+start, end and go back to the match.
 
 ## Levels
 
@@ -257,6 +264,13 @@ match (`this` 0x002E20E8) checks each frame for a last one standing
 +0x38 the winner. The end screen hands it to 0x00011A80, which goes to the
 challenge's next level or unlocks (0x00066E00). Each win saves and reboots
 the title.
+
+The ending: the King of Hollywood challenge (the tenth poster, 0x002F5A70 =
+9; 15 levels) won at WBLot (14) by player 1. 0x00013930 plays
+`LZ\Video\outro <language>.bik`, then `credits.bik` (0x00013E90, state +4:
+3, 4, 5), then "You've completed the Challenge!" over the movie's last
+picture, which the game itself draws. To see it: the cheat Unlock levels,
+Right nine times on the posters, `LOONS_LEVEL=14 LOONS_WIN=400`.
 
 ## The clock
 

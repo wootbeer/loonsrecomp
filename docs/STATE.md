@@ -67,7 +67,7 @@ being opened.
   `d3d_hle.c`); frame interpolation in play only; cheats Unlock levels
   and Unlock extras (`src/guest/unlocks.c`: the answers where the game
   reads its progress, the save untouched; the level select shows every
-  level open, choosing one not yet tried); Vibration (0-100 %, the
+  level open, and one chosen there plays and is won); Vibration (0-100 %, the
   game's own rumble); our own icon (`tools/make_icon.py`: a gold star in
   a film ring); bloom at Concept of Love's values (a cel-shaded picture
   like JSRF's: the ink lines are triangles, not lines, so they scale and
@@ -84,7 +84,8 @@ being opened.
    15 ran as the attract demo with no failed calls: `LOONS_LEVEL`,
    `docs/loons-facts.md`, Levels; 5-14 also as an unattended 1up match,
    three of them looked at up to the restart question; all seven arcade
-   minigames too, `docs/loons-facts.md`, Menus; and 17 wins
+   minigames too, `docs/loons-facts.md`, Menus, and the 14 inside
+   matches: `LOONS_GIZMO`; the ending and credits; and 17 wins
    in a row through the challenges, with their saves and unlocks: `LOONS_WIN`);
    compare with the console for missing effects (fog, lights; views
    drawn into textures go through SetRenderTarget, hooked, but no level

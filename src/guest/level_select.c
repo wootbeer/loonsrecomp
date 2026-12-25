@@ -55,11 +55,60 @@ void sub_0006D530_enter(void)
 
 extern void sub_00013760(void);         /* thiscall(winner), ret 4 */
 
+/*
+ * LOONS_GIZMO=n: player 1 starts the level's supergizmo (its minigame) after
+ * n frames of play, once a level, to test one inside a match. By the game's
+ * own 0x000E8170(arm, player) (cdecl): with 1 it arms the minigame (state 0
+ * to 1), with 0 it fills the player's meter and goes on to 0x00174180, which
+ * the levels' ACME scripts call too; that starts it if another player's
+ * meter is not empty. Not with the arcade's minigames, which start theirs.
+ */
+#define MINIGAME_ONLY   0x002F2C51u
+#define GIZMO           0x002FD074u     /* -> the level's, 0 for none; +0x1C its state (1: idle) */
+
+extern void sub_000E8170(void);
+
+static void start_gizmo(uint32_t match)
+{
+    static int after = -1, frames;
+    static uint32_t level = UINT32_MAX, was = UINT32_MAX;
+    uint32_t state;
+
+    if (after < 0) {
+        const char *e = getenv("LOONS_GIZMO");
+        after = e ? atoi(e) : 0;
+    }
+    if (after <= 0 || MEM8(MINIGAME_ONLY))
+        return;
+    if (level != MEM32(LEVEL_ID)) {
+        level = MEM32(LEVEL_ID);
+        frames = 0;
+    }
+    state = MEM32(GIZMO) ? MEM32(MEM32(GIZMO) + 0x1Cu) : 999u;
+    if (state != was)
+        SDL_Log("level: level %u's minigame is in state %u, frame %d of play", level, state, frames);
+    was = state;
+    if (++frames != after)
+        return;
+    SDL_Log("level: LOONS_GIZMO, player 1 starts level %u's minigame", level);
+    for (uint32_t arm = 2; arm-- > 0;) {
+        PUSH32(g_esp, MEM32(FRONT_PLAYER));
+        PUSH32(g_esp, arm);
+        PUSH32(g_esp, 0u);
+        sub_000E8170();
+        g_esp += 8;
+        SDL_Log("level: LOONS_GIZMO, %s: state %u", arm ? "armed" : "started",
+                MEM32(GIZMO) ? MEM32(MEM32(GIZMO) + 0x1Cu) : 999u);
+    }
+    g_ecx = match;
+}
+
 void sub_00013CB0_enter(void)
 {
     static int after = -1, frames;
     uint32_t match = g_ecx, winner;
 
+    start_gizmo(match);
     if (after < 0) {
         const char *e = getenv("LOONS_WIN");
         after = e ? atoi(e) : 0;
