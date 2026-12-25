@@ -130,6 +130,13 @@ void loons_save_dir(char *out, size_t len)
 }
 
 
+#ifdef _WIN32
+wchar_t *loons_wide(const char *utf8)
+{
+    return (wchar_t *)SDL_iconv_string("UTF-16LE", "UTF-8", utf8, SDL_strlen(utf8) + 1);
+}
+#endif
+
 static void config_path(char *out, size_t len)
 {
     snprintf(out, len, "%s%s", loons_data_dir(), CONFIG_NAME);
@@ -537,6 +544,11 @@ bool loons_settings_set(const loons_config *cfg, const char *name, const char *v
         return false;
     }
     line_of(text, key, overrides[n_overrides].before, sizeof overrides[n_overrides].before);
+    for (int i = 0; i < n_overrides; i++)       /* given twice: the file's line stays the file's */
+        if (strcmp(overrides[i].key, key) == 0) {
+            SDL_strlcpy(overrides[n_overrides].before, overrides[i].before, sizeof overrides[i].before);
+            overrides[i].after[0] = 0;          /* matches no line any more */
+        }
     if (!overrides[n_overrides].before[0] || !load_setting(&scratch, key, val)) {
         SDL_free(text);
         return false;               /* no such setting */
@@ -555,8 +567,11 @@ bool loons_settings_set(const loons_config *cfg, const char *name, const char *v
  * play out of it). */
 void loons_settings_log(void)
 {
-    static char last[512];
-    char line[512];
+    static const char *const outs[] = { [LOONS_AUDIO_STEREO] = "stereo", [LOONS_AUDIO_MONO] = "mono",
+        [LOONS_AUDIO_HEADPHONES] = "headphones", [LOONS_AUDIO_SURROUND] = "5.1", [LOONS_AUDIO_SURROUND71] = "7.1",
+        [LOONS_AUDIO_SPATIAL] = "spatial" };
+    static char last[768];
+    char line[768];
     const loons_settings *s = loons_settings_get();
     snprintf(line, sizeof line, "%gx, msaa %d, fxaa %d, anisotropy %d, bloom %d, frame interp %d, vertex programs on %s, "
              "fixed function on %s, aspect %s%s, frame rate %d, 3D %s %d %d", s->render_scale2 / 2.0, s->msaa, s->fxaa,
@@ -565,27 +580,41 @@ void loons_settings_log(void)
              s->aspect != LOONS_ASPECT_4_3 ? (s->hud_edges ? " (HUD edges)" : " (HUD centered)") : "",
              s->fps30 ? 30 : 60, s->stereo == LOONS_STEREO_SBS ? "side by side" : s->stereo == LOONS_STEREO_VR ? "VR"
              : s->stereo == LOONS_STEREO_ANAGLYPH ? "red/cyan" : "off", s->stereo_depth, s->stereo_pop);
+    snprintf(line + strlen(line), sizeof line - strlen(line), ", sound %s, HRTF %d, night %d, head %d, "
+             "cheats: extras %d, levels %d, local multiplayer %d", outs[s->audio_out], s->hrtf, s->audio_night,
+             s->audio_head, s->unlock_characters, s->unlock_levels, s->local_multiplayer);
     if (strcmp(line, last)) {
         SDL_Log("settings%s: %s", last[0] ? " changed" : "", line);
         SDL_strlcpy(last, line, sizeof last);
     }
 }
 
+/* The game folder the file names, not this run's: --game-dir is not saved. */
+static void saved_game_dir(loons_config *cfg)
+{
+    char path[LOONS_PATH_MAX], line[LOONS_PATH_MAX + 48];
+    char *text;
+
+    SDL_zerop(cfg);
+    config_path(path, sizeof path);
+    text = SDL_LoadFile(path, NULL);
+    if (!text)
+        return;
+    line_of(text, "game_dir", line, sizeof line);
+    line[strcspn(line, "\r")] = 0;
+    if (line[0])
+        load_setting(cfg, "game_dir", line + strlen("game_dir="));
+    SDL_free(text);
+}
+
 bool loons_settings_save(void)
 {
-    /* The file's game folder, not this run's: --game-dir is not saved. The
-     * load would also read the file's settings and its key_/pad_/mouse_
-     * bindings over ours, so keep both: a rebinding made in Controls was
-     * lost as the menu closed (shown, then gone, never working). */
-    loons_settings keep = settings;
-    loons_binding keep_bind[LOONS_IN_COUNT];
+    /* Only that line is read back: a whole load put the file's bindings
+     * and players over the ones just changed in the menu. */
     loons_config cfg;
     bool ok;
 
-    SDL_memcpy(keep_bind, loons_input_bindings(), sizeof keep_bind);
-    loons_config_load(&cfg);
-    settings = keep;
-    SDL_memcpy(loons_input_bindings(), keep_bind, sizeof keep_bind);
+    saved_game_dir(&cfg);
     ok = loons_config_save(&cfg);
     if (!ok)
         SDL_Log("settings: could not save (%s)", SDL_GetError());

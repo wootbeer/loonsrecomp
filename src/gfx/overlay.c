@@ -157,7 +157,8 @@ static float ctl_row(int i)
     return 0.75f + 3.25f + (float)i + (i >= CTL_BIND ? 1.25f : 0.0f) + (i >= CTL_MOUSE ? 0.75f : 0.0f);
 }
 
-static bool open_, dirty = true, swallow;
+static bool open_, dirty = true;
+static SDL_AtomicInt swallow[LOONS_PLAYERS];   /* the press that closed the menu, a port each, until let go */
 static int selected;
 static bool start_held, back_held;
 static SDL_Surface *image;
@@ -218,7 +219,8 @@ static void set_open(bool on)
         controls = capture = false;
     }
     else {
-        swallow = true;
+        for (int p = 0; p < LOONS_PLAYERS; p++)
+            SDL_SetAtomicInt(&swallow[p], 1);
         loons_settings_save();
         loons_settings_log();
     }
@@ -861,13 +863,13 @@ bool loons_overlay_visible(void)
     return open_ || loons_settings_get()->show_fps || building;
 }
 
-bool loons_overlay_blocks_input(bool any_pressed)
+bool loons_overlay_blocks_input(int port, bool any_pressed)
 {
     if (open_)
         return true;
-    if (swallow && any_pressed)
+    if (SDL_GetAtomicInt(&swallow[port]) && any_pressed)
         return true;
-    swallow = false;
+    SDL_SetAtomicInt(&swallow[port], 0);
     return false;
 }
 

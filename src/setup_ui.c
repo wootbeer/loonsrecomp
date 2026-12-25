@@ -199,10 +199,10 @@ bool loons_setup_run(loons_config *cfg, loons_game_check *check, SDL_Window *win
     SDL_strlcpy(title, u.window ? SDL_GetWindowTitle(u.window) : WINDOW_TITLE, sizeof title);
     draw(&u, -1);
 
-    /* Files found on their own only on a first start: from the launcher
-     * the player asked to choose, and the search would find the files
-     * already in use (the app's game folder) and return at once. */
-    if (!u.borrowed) {
+    /* Files found on their own only on a first start: later the player
+     * asked to choose, and the search would find the files already in use
+     * (the app's game folder) and return at once. */
+    if (!cfg->game_dir[0]) {
         char found[LOONS_PATH_MAX], err[1024] = "";
         bool is_iso;
 

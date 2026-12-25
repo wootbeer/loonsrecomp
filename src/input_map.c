@@ -138,8 +138,8 @@ void loons_input_reset(void)
 /* ── Players ─────────────────────────────────────────────────────────── */
 
 static SDL_SpinLock players_lock;
-static loons_player_dev players[LOONS_PLAYERS];
-static bool assigned;
+static loons_player_dev players[LOONS_PLAYERS], players_before[LOONS_PLAYERS];
+static bool assigned, assigned_before;
 static int assigning = -1;
 
 bool loons_players_assigned(void)
@@ -154,6 +154,27 @@ void loons_player_device(int player, loons_player_dev *out)
     SDL_UnlockSpinlock(&players_lock);
 }
 
+void loons_player_found(int player, SDL_JoystickID id)
+{
+    SDL_LockSpinlock(&players_lock);
+    if (players[player].kind == LOONS_DEV_PAD)
+        players[player].id = id;
+    SDL_UnlockSpinlock(&players_lock);
+}
+
+/* Assigning ends; before anyone pressed, as it was before (nobody could
+ * play otherwise, not even the keyboard). */
+static void assign_end(void)
+{
+    if (assigning == 0) {
+        SDL_LockSpinlock(&players_lock);
+        SDL_memcpy(players, players_before, sizeof players);
+        assigned = assigned_before;
+        SDL_UnlockSpinlock(&players_lock);
+    }
+    assigning = -1;
+}
+
 void loons_players_auto(void)
 {
     SDL_LockSpinlock(&players_lock);
@@ -165,7 +186,10 @@ void loons_players_auto(void)
 
 void loons_players_assign_start(void)
 {
+    assign_end();
     SDL_LockSpinlock(&players_lock);
+    SDL_memcpy(players_before, players, sizeof players);
+    assigned_before = assigned;
     SDL_zeroa(players);
     assigned = true;
     SDL_UnlockSpinlock(&players_lock);
@@ -195,7 +219,7 @@ bool loons_players_assign_event(const SDL_Event *ev)
     SDL_zero(d);
     if (ev->type == SDL_EVENT_KEY_DOWN && !ev->key.repeat) {
         if (ev->key.key == SDLK_ESCAPE || ev->key.key == SDLK_F1) {
-            assigning = -1;
+            assign_end();
             return true;
         }
         d.kind = LOONS_DEV_KEYBOARD;
@@ -307,6 +331,9 @@ size_t loons_input_save(char *out, size_t cap)
     static const char *const prefix[LOONS_PLAYERS] = { "", "p2_", "p3_", "p4_" };
     size_t n = 0;
     int w;
+
+    if (assigning == 0)     /* the window closed while it waited for the first */
+        assign_end();
 
     for (int p = 0; p < LOONS_PLAYERS; p++) {
         const loons_binding *b = loons_input_bindings_for(p);

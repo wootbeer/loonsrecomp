@@ -137,6 +137,11 @@ extern char loons_log_file[LOONS_PATH_MAX];
  * without a trailing separator. */
 void loons_save_dir(char *out, size_t len);
 
+#ifdef _WIN32
+/* A path or message of ours (UTF-8) for a Windows call; SDL_free it. */
+wchar_t *loons_wide(const char *utf8);
+#endif
+
 bool loons_config_load(loons_config *cfg);
 bool loons_config_save(const loons_config *cfg);
 

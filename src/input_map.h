@@ -66,6 +66,7 @@ typedef struct loons_player_dev {
 
 bool loons_players_assigned(void);
 void loons_player_device(int player, loons_player_dev *out);
+void loons_player_found(int player, SDL_JoystickID id);   /* the controller that is theirs this run */
 void loons_players_auto(void);                    /* back to the automatic order */
 /* Assigning (main thread): start, then each event; the next player to
  * assign, or -1 once done (all four, Escape or F1, or an assigned device

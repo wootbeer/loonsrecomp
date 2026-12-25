@@ -205,8 +205,11 @@ static void remove_running_marker(void)
 static bool open_log(const char *path, bool append)
 {
 #ifdef _WIN32
-    int fd = _open(path, _O_WRONLY | _O_CREAT | (append ? _O_APPEND : _O_TRUNC) | _O_BINARY,
-                   _S_IREAD | _S_IWRITE);
+    wchar_t *wide = loons_wide(path);     /* _open takes the system's own code page */
+    int fd = wide ? _wopen(wide, _O_WRONLY | _O_CREAT | (append ? _O_APPEND : _O_TRUNC) | _O_BINARY,
+                           _S_IREAD | _S_IWRITE) : -1;
+
+    SDL_free(wide);
 #else
     int fd = open(path, O_WRONLY | O_CREAT | (append ? O_APPEND : O_TRUNC), 0644);
 #endif
@@ -442,6 +445,14 @@ static bool run_launcher(loons_config *cfg, loons_game_check *check, bool *have_
     tex = SDL_CreateTexture(ren, SDL_PIXELFORMAT_RGBA32, SDL_TEXTUREACCESS_STREAMING, LOONS_OVERLAY_W, LOONS_OVERLAY_H);
     SDL_SetTextureBlendMode(tex, SDL_BLENDMODE_BLEND);
 
+    /* A first start: files next to the program are found on their own. */
+    bool look = false;
+    if (!*have_game && !cfg->game_dir[0]) {
+        char found[LOONS_PATH_MAX];
+        bool is_iso;
+        look = loons_assets_autodetect(found, sizeof found, &is_iso);
+    }
+
     for (;;) {
         const char *base = cfg->game_dir[0] ? SDL_strrchr(cfg->game_dir, '/') : NULL;
         const char *base2 = cfg->game_dir[0] ? SDL_strrchr(cfg->game_dir, '\\') : NULL;
@@ -449,7 +460,8 @@ static bool run_launcher(loons_config *cfg, loons_game_check *check, bool *have_
             base = base2;
         SDL_strlcpy(shown, !cfg->game_dir[0] ? "none" : base && base[1] ? base + 1 : cfg->game_dir, sizeof shown);
         loons_launcher_begin(shown, *have_game);
-        choice = LOONS_LAUNCH_NONE;
+        choice = look ? LOONS_LAUNCH_PICK : LOONS_LAUNCH_NONE;
+        look = false;
         while (choice == LOONS_LAUNCH_NONE) {
             SDL_Event ev;
             bool changed;

@@ -188,7 +188,9 @@ static LONG WINAPI crash_filter(EXCEPTION_POINTERS *ep)
         char msg[LOONS_PATH_MAX + 256];
         snprintf(msg, sizeof msg, "Loons Recomp crashed.\n\nThe details are in\n%s\n\n"
                  "Please attach that file when you report it.", loons_log_file);
-        MessageBoxA(NULL, msg, "Loons Recomp", MB_OK | MB_ICONERROR | MB_TOPMOST);
+        wchar_t *wide = loons_wide(msg);
+        if (wide)
+            MessageBoxW(NULL, wide, L"Loons Recomp", MB_OK | MB_ICONERROR | MB_TOPMOST);
     }
     return EXCEPTION_CONTINUE_SEARCH;
 }
