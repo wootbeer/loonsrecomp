@@ -35,6 +35,22 @@
 
 ### Fixed
 
+- **Controls**: closing the menu no longer undoes a button just changed for
+  players 2-4, or who plays which controller. Leaving Assign players without
+  pressing anything keeps the players as they were.
+- **A controller that disconnects** (an empty battery) no longer moves the
+  other players' controllers to other players.
+- **With several controllers**, the button that closes the menu no longer
+  reaches the game.
+- **Importing a disc image** checks all of it before the game files already
+  there are replaced: a damaged image leaves them alone.
+- **Sound** starts by itself once a device is there, if there was none when
+  the game started; spatial sound comes back with its device.
+- **Windows**: the log works in a folder with accents or other scripts in its
+  name.
+- Game files next to the program are found on a first start, also with the
+  launcher. The settings line in the log has the sound, cheats and
+  multiplayer settings.
 - **Bloom** no longer washes out the players' portraits in the HUD.
 - **Text in the menus and the game**. All of it was missing: the game
   writes its text's vertices straight into the GPU's command stream, and

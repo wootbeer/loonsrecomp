@@ -13,8 +13,8 @@ title boots and draws: the Infogrames, WB, Warthog and intro movies, the
 title screen, and after it the attract demo (character intros in the
 spotlight, then a level played by the computer, e.g. the saloon), with
 nothing dropped, with sound: the movies' (Bink), the title music, and the
-demo's 3D effects and ambience. Input untested beyond the controller
-being opened.
+demo's 3D effects and ambience. Matches, menus and saves were played with
+scripted input, not by hand with a controller yet.
 
 ## How it fits together
 
@@ -94,8 +94,8 @@ being opened.
    compare with the console for missing effects (fog, lights; views
    drawn into textures go through SetRenderTarget, hooked, but no level
    played here used one) and sound (stream completion
-   events and callbacks are recorded, not signalled; Doppler, cones,
-   obstruction and occlusion not done).
+   events and callbacks are recorded, not signalled; cones, obstruction
+   and occlusion not done).
 3. Local multiplayer works (headless): Down then A on the main menu is
    the multiplayer select; players 2-4 join with Start on their pads, the
    match is one shared screen with a portrait per corner. At 16:9 the
