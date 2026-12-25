@@ -1032,7 +1032,6 @@ static void draw_assign(void)
 static float value_of(int item, char *v, size_t n)
 {
     const loons_settings *s = loons_settings_get();
-    static const char *aspects[LOONS_ASPECT_COUNT] = { "4:3", "16:9", "21:9" };
     static const char *fits[LOONS_FIT_COUNT] = { "Bars", "Stretch", "Zoom" };
 
     v[0] = 0;
@@ -1046,7 +1045,7 @@ static float value_of(int item, char *v, size_t n)
         if (s->anisotropy > 1) snprintf(v, n, "%dx", s->anisotropy);
         else snprintf(v, n, "Off");
         break;
-    case ITEM_ASPECT: snprintf(v, n, "%s", aspects[s->aspect]); break;
+    case ITEM_ASPECT: snprintf(v, n, "%s", loons_aspect_name(s->aspect)); break;
     case ITEM_FIT:    snprintf(v, n, "%s", fits[s->fit]); break;
     case ITEM_HUD:    snprintf(v, n, "%s", s->hud_edges ? "Edges" : "Centered"); break;
     case ITEM_SOFT:   snprintf(v, n, "%s", s->soft_filter ? "On" : "Off"); break;

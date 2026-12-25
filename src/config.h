@@ -19,7 +19,7 @@ typedef struct loons_config {
 typedef struct loons_settings {
     int  render_scale2;     /* 2-16: render targets at half this multiple of the game's size (3: 1.5x) */
     int  msaa;              /* 1, 2, 4 or 8 samples */
-    int  aspect;            /* LOONS_ASPECT_*; 16:9 is the game's own widescreen mode */
+    int  aspect;            /* LOONS_ASPECT_*: 4:3 the game's own, the others wider (src/guest/widescreen.c) */
     bool hud_edges;         /* 21:9: the HUD out to the screen's sides, not its 16:9 layout (d3d_hle.c) */
     int  fit;               /* LOONS_FIT_*: how the picture fills the window */
     int  movie_fit;         /* LOONS_MOVIE_*: how a movie's picture fills it (renderer.c) */
@@ -73,7 +73,11 @@ typedef struct loons_settings {
 } loons_settings;
 
 /* 21:9 is the game's widescreen mode made wider (2.37:1, 64:27). */
-enum { LOONS_ASPECT_4_3, LOONS_ASPECT_16_9, LOONS_ASPECT_21_9, LOONS_ASPECT_COUNT };
+enum { LOONS_ASPECT_4_3, LOONS_ASPECT_16_10, LOONS_ASPECT_16_9, LOONS_ASPECT_21_9, LOONS_ASPECT_COUNT };
+static inline const char *loons_aspect_name(int a)
+{
+    return a == LOONS_ASPECT_16_10 ? "16:10" : a == LOONS_ASPECT_16_9 ? "16:9" : a == LOONS_ASPECT_21_9 ? "21:9" : "4:3";
+}
 enum { LOONS_AUDIO_STEREO, LOONS_AUDIO_MONO, LOONS_AUDIO_HEADPHONES, LOONS_AUDIO_SURROUND,
        LOONS_AUDIO_SURROUND71, LOONS_AUDIO_SPATIAL, LOONS_AUDIO_COUNT };
 /* Android's on-screen controls: hidden while a gamepad is connected, always shown, or never. */

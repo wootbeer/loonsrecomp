@@ -77,7 +77,7 @@ static const char help_text[] =
     "Any setting, for this run only (not saved): --NAME VALUE or --NAME=VALUE\n"
     "  --scale 1-8 (or 1.5x...)   --msaa 1|2|4|8      --fxaa 0|1\n"
     "  --anisotropy 1|2|4|8|16    --bloom off|low|high\n"
-    "  --aspect 4:3|16:9|21:9     --hud-edges 0|1     --fit bars|stretch|zoom\n"
+    "  --aspect 4:3|16:10|16:9|21:9 --hud-edges 0|1     --fit bars|stretch|zoom\n"
     "  --soft-filter 0|1\n"
     "  --fullscreen 0|1           --vsync on|off|fast --frame-rate 60|30\n"
     "  --show-fps 0|1\n"

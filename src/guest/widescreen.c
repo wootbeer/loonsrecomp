@@ -12,7 +12,7 @@
  * also keeps the pixels per unit across, +0x118 (viewport width * near /
  * width), and 2 * near / width, +0x144, for its own screen work.
  *
- * With the Aspect setting at 16:9 or 21:9 the game still renders its
+ * With the Aspect setting at 16:10, 16:9 or 21:9 the game still renders its
  * 640x480 frame, which the window pass shows at that shape (renderer.c,
  * loons_widescreen_ratio): each recompute's aspect, +0x118 and +0x144 are
  * scaled by 4:3 over the ratio, so the view keeps its height and sees more
@@ -40,7 +40,8 @@ static bool in_level;                     /* loons_guest_in_level */
 
 static float ratio_of(int aspect)
 {
-    return aspect == LOONS_ASPECT_21_9 ? 64.0f / 27.0f : aspect == LOONS_ASPECT_16_9 ? 16.0f / 9.0f : 4.0f / 3.0f;
+    return aspect == LOONS_ASPECT_21_9 ? 64.0f / 27.0f : aspect == LOONS_ASPECT_16_9 ? 16.0f / 9.0f
+         : aspect == LOONS_ASPECT_16_10 ? 1.6f : 4.0f / 3.0f;
 }
 
 /* The window's shape follows the setting at once: the 2D (the title, the
@@ -95,7 +96,7 @@ void sub_001ABF30(void)
         MEMF(cam + CAM_SCALE_X) = MEMF(cam + CAM_SCALE_X) * k;
     }
     if (made_for != want)
-        SDL_Log("widescreen: views at %s", want == LOONS_ASPECT_21_9 ? "21:9" : want == LOONS_ASPECT_16_9 ? "16:9" : "4:3");
+        SDL_Log("widescreen: views at %s", loons_aspect_name(want));
     made_for = want;
 }
 

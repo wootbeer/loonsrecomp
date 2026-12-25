@@ -185,6 +185,7 @@ static bool load_setting(loons_config *cfg, const char *line, const char *value)
             settings.msaa = m >= 8 ? 8 : m >= 4 ? 4 : m >= 2 ? 2 : 1;
         } else if (strcmp(line, "aspect") == 0) {
             settings.aspect = strcmp(value, "16:9") == 0   ? LOONS_ASPECT_16_9
+                            : strcmp(value, "16:10") == 0 ? LOONS_ASPECT_16_10
                             : strcmp(value, "21:9") == 0 ? LOONS_ASPECT_21_9
                                                           : LOONS_ASPECT_4_3;
             if (strcmp(value, "stretch") == 0)     /* a file from before the fit setting */
@@ -348,7 +349,7 @@ static int config_text(const loons_config *cfg, char *text, size_t cap)
                  "audio_night=%s\n"
                  "audio_head=%d\n",
                  cfg->game_dir, settings.render_scale2 / 2.0, settings.msaa,
-                 settings.aspect == LOONS_ASPECT_16_9 ? "16:9" : settings.aspect == LOONS_ASPECT_21_9 ? "21:9" : "4:3",
+                 loons_aspect_name(settings.aspect),
                  settings.fit == LOONS_FIT_STRETCH ? "stretch" : settings.fit == LOONS_FIT_ZOOM ? "zoom" : "bars",
                  settings.movie_fit == LOONS_MOVIE_STRETCH ? "stretch" : settings.movie_fit == LOONS_MOVIE_ZOOM ? "zoom"
                  : settings.movie_fit == LOONS_MOVIE_BARS ? "bars" : "original",
@@ -543,7 +544,7 @@ void loons_settings_log(void)
     snprintf(line, sizeof line, "%gx, msaa %d, fxaa %d, anisotropy %d, bloom %d, frame interp %d, vertex programs on %s, "
              "fixed function on %s, aspect %s%s, frame rate %d", s->render_scale2 / 2.0, s->msaa, s->fxaa,
              s->anisotropy, s->bloom, s->frame_interp, s->gpu_vertex ? "GPU" : "CPU", s->gpu_fixed ? "GPU" : "CPU",
-             s->aspect == LOONS_ASPECT_16_9 ? "16:9" : s->aspect == LOONS_ASPECT_21_9 ? "21:9" : "4:3",
+             loons_aspect_name(s->aspect),
              s->aspect != LOONS_ASPECT_4_3 ? (s->hud_edges ? " (HUD edges)" : " (HUD centered)") : "",
              s->fps30 ? 30 : 60);
     if (strcmp(line, last)) {

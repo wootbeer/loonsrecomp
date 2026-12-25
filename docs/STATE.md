@@ -61,7 +61,7 @@ being opened.
   `tools/gen_d3d_calltrace.py --symbols build/xdk_symbols.txt`), and Mad
   Dash's game hooks (`stream_wait.c`, `bink_diff.c`, the text hooks in
   `d3d_hle.c`).
-- Extras done: skip logos (`src/guest/logos.c`), widescreen 16:9 and 21:9
+- Extras done: skip logos (`src/guest/logos.c`), widescreen 16:10, 16:9 and 21:9
   Hor+ (`src/guest/widescreen.c`: the camera recompute and its projection;
   the HUD squeezed back, whole-screen pictures pillarboxed in
   `d3d_hle.c`); frame interpolation in play only; cheats Unlock levels

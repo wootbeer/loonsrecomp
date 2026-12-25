@@ -18,6 +18,8 @@
 - **Spatial output** (Windows): the 7.1 sound through whichever spatial
   sound is on in Windows (Sonic, Dolby Atmos or DTS); stereo if none is.
   Not tried on a Windows PC yet.
+- **16:10** (Settings, Display, Aspect ratio): fills a Steam Deck's screen,
+  between 4:3 and 16:9.
 
 ### Changed
 
