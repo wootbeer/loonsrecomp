@@ -649,12 +649,13 @@ static bool building;       /* shaders are being made: a note in a corner while 
 /* Clicks and taps (src/gfx/overlay.h, loons_overlay_set_rect): where the
  * layer is in the window, the size of a character cell on it, and where
  * draw_menu last put the panel and its lines, in cells. */
-static float shown_x, shown_y, shown_w, shown_h;
+static float shown_x, shown_y, shown_w, shown_h, shown_again;
 static float cell_w = 16.0f, cell_h = 16.0f;    /* SCALE * CHAR, narrower in widescreen */
 static float menu_x0, menu_y0, menu_w, menu_h, menu_step;
 
-void loons_overlay_set_rect(float x, float y, float w, float h)
+void loons_overlay_set_rect(float x, float y, float w, float h, float again)
 {
+    shown_again = again;
     shown_x = x;
     shown_y = y;
     shown_w = w;
@@ -712,6 +713,8 @@ static void click(SDL_WindowID id, float x, float y, bool touch)
 
     if (shown_w <= 0 || shown_h <= 0)
         return;
+    if (shown_again > 0 && x * d >= shown_again)      /* on the other eye's */
+        x -= shown_again / d;
     x = (x * d - shown_x) / shown_w * LOONS_OVERLAY_W;
     y = (y * d - shown_y) / shown_h * LOONS_OVERLAY_H;
     col = x / cell_w;

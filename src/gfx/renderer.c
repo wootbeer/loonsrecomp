@@ -4812,7 +4812,7 @@ static bool stereo_conv(SDL_GPUCommandBuffer *cmd, SDL_GPUTextureSamplerBinding 
 }
 
 /* output -> stereo_src -> (the eyes) -> output. */
-static void stereo_pass(SDL_GPUCommandBuffer *cmd, int mode)
+static bool stereo_pass(SDL_GPUCommandBuffer *cmd, int mode)
 {
     static const float seps[5] = { 0.008f, 0.014f, 0.02f, 0.027f, 0.035f };
     static const float convs[3] = { 0.5f, 1.0f, 2.0f };
@@ -4824,7 +4824,7 @@ static void stereo_pass(SDL_GPUCommandBuffer *cmd, int mode)
     bool have;
 
     if (!stereo_textures() || !output)
-        return;
+        return false;
     if (!stereo_pipeline) {
         SDL_GPUColorTargetDescription cd;
         SDL_GPUGraphicsPipelineCreateInfo pi;
@@ -4842,7 +4842,7 @@ static void stereo_pass(SDL_GPUCommandBuffer *cmd, int mode)
         if (!stereo_pipeline) {
             SDL_Log("gfx: no 3D (%s)", SDL_GetError());
             stereo_failed = true;
-            return;
+            return false;
         }
         SDL_Log("gfx: 3D on (%s)", mode == LOONS_STEREO_SBS ? "side by side"
                 : mode == LOONS_STEREO_VR ? "side by side, VR" : "red/cyan");
@@ -4893,12 +4893,13 @@ static void stereo_pass(SDL_GPUCommandBuffer *cmd, int mode)
     ct.store_op = SDL_GPU_STOREOP_STORE;
     pass = SDL_BeginGPURenderPass(cmd, &ct, 1, NULL);
     if (!pass)
-        return;
+        return false;
     SDL_BindGPUGraphicsPipeline(pass, stereo_pipeline);
     SDL_BindGPUFragmentSamplers(pass, 0, tsb, 5);
     SDL_PushGPUFragmentUniformData(cmd, 0, u, sizeof u);
     SDL_DrawGPUPrimitives(pass, 3, 1, 0, 0);
     SDL_EndGPURenderPass(pass);
+    return true;
 }
 
 static void replay(SDL_GPUCommandBuffer *cmd)
@@ -6023,9 +6024,28 @@ static Uint32 pre_sw, pre_sh;
 
 static SDL_GPUTexture *lsfg_target(Uint32 *w, Uint32 *h);
 
+/* output holds two eyes' pictures side by side (LOONS_STEREO_SBS or _VR; 0:
+ * one picture): how it was made, which the setting may no longer say while
+ * the menu holds the last frame. */
+static int output_eyes;
+
+/* The part of the window eye e's picture goes to when the whole picture
+ * would go to vp: the eye's own half of the window is a whole screen to it,
+ * squeezed to half its width, so the bars beside the picture come in each
+ * half alike. Splitting the picture where it stood instead gave one eye a
+ * bar on the left and the other one on the right, and at 4:3 on a wide
+ * screen the two did not meet. */
+static SDL_GPUViewport eye_view(SDL_GPUViewport vp, int e, Uint32 sw)
+{
+    vp.x = (float)(e * (int)(sw / 2)) + vp.x / 2;
+    vp.w /= 2;
+    return vp;
+}
+
 static void present_to_window(SDL_GPUCommandBuffer *cmd)
 {
     const loons_settings *st = loons_settings_get();
+    int eyes = output_eyes ? 2 : 1;
     SDL_GPUTexture *swap = NULL;
     Uint32 sw = 0, sh = 0;
     SDL_Surface *img;
@@ -6100,7 +6120,15 @@ static void present_to_window(SDL_GPUCommandBuffer *cmd)
         fitv.x = SDL_floorf((sw - fitv.w) / 2);
         fitv.y = SDL_floorf((sh - fitv.h) / 2);
         fitv.max_depth = 1.0f;
-        loons_overlay_set_rect(fitv.x, fitv.y, fitv.w, fitv.h);    /* the menu's clicks and taps */
+        if (output_eyes) {      /* the menu in each eye, as the picture is there */
+            if (output_eyes == LOONS_STEREO_VR) {
+                fitv.y += SDL_floorf(fitv.h / 4);
+                fitv.h = SDL_floorf(fitv.h / 2);
+            }
+            fitv = eye_view(fitv, 0, sw);
+        }
+        loons_overlay_set_rect(fitv.x, fitv.y, fitv.w, fitv.h,    /* the menu's clicks and taps */
+                               output_eyes ? (float)(sw / 2) : 0.0f);
         SDL_zero(vp);
         if (shown_movie && st->movie_fit != LOONS_MOVIE_ORIGINAL) {
             memcpy(mr, shown_movie_rect, sizeof mr);
@@ -6175,13 +6203,27 @@ static void present_to_window(SDL_GPUCommandBuffer *cmd)
     {
         SDL_GPUTextureSamplerBinding tsb = { output, linear };
         float params[4] = { st->soft_filter ? 1.0f : 0.0f, 1.0f / (float)frame_h, st->fxaa && st->msaa == 1 ? 1.0f : 0.0f, 0 };
-        SDL_SetGPUViewport(pass, &vp);
+        SDL_Rect all = { 0, 0, (int)sw, (int)sh };
         SDL_BindGPUGraphicsPipeline(pass, screen_pipeline);
         SDL_BindGPUFragmentSamplers(pass, 0, &tsb, 1);
         SDL_PushGPUFragmentUniformData(cmd, 0, params, sizeof params);
-        SDL_DrawGPUPrimitives(pass, 3, 1, 0, 0);
+        for (int e = 0; e < eyes; e++) {
+            SDL_GPUViewport v = vp;
+            if (eyes == 2) {
+                /* its half of the two pictures on its part, the other cut off */
+                SDL_GPUViewport to = eye_view(vp, e, sw);
+                int half = (int)(sw / 2), x0 = SDL_max((int)to.x, e * half);
+                int x1 = SDL_min((int)(to.x + to.w), (e + 1) * half);
+                SDL_Rect sc = { x0, 0, SDL_max(x1 - x0, 0), (int)sh };
+                v.x = to.x - (float)e * to.w;
+                SDL_SetGPUScissor(pass, &sc);
+            }
+            SDL_SetGPUViewport(pass, &v);
+            SDL_DrawGPUPrimitives(pass, 3, 1, 0, 0);
+        }
+        if (eyes == 2)
+            SDL_SetGPUScissor(pass, &all);
         if (cap_draw) {
-            SDL_Rect all = { 0, 0, (int)sw, (int)sh };
             SDL_SetGPUViewport(pass, &cvp);
             SDL_SetGPUScissor(pass, &csc);
             SDL_BindGPUGraphicsPipeline(pass, caption_pipeline);
@@ -6194,11 +6236,14 @@ static void present_to_window(SDL_GPUCommandBuffer *cmd)
     if (img && overlay_tex && overlay_pipeline) {
         SDL_GPUTextureSamplerBinding tsb = { overlay_tex, linear };
         float params[4] = { 0, 0, 0, 0 };
-        SDL_SetGPUViewport(pass, &fitv);
         SDL_BindGPUGraphicsPipeline(pass, overlay_pipeline);
         SDL_BindGPUFragmentSamplers(pass, 0, &tsb, 1);
         SDL_PushGPUFragmentUniformData(cmd, 0, params, sizeof params);
-        SDL_DrawGPUPrimitives(pass, 3, 1, 0, 0);
+        for (int e = 0; e < eyes; e++) {
+            SDL_SetGPUViewport(pass, &fitv);
+            SDL_DrawGPUPrimitives(pass, 3, 1, 0, 0);
+            fitv.x += (float)(sw / 2);
+        }
     }
     SDL_EndGPURenderPass(pass);
     ls_drawn = ls_draw;
@@ -8647,8 +8692,7 @@ static void draw_frame_main(frame_data *f, frame_data *prev, float t)
         present_pass(cmd);
         {
             int sm = stereo_mode();
-            if (sm)
-                stereo_pass(cmd, sm);
+            output_eyes = sm && stereo_pass(cmd, sm) && sm != LOONS_STEREO_ANAGLYPH ? sm : 0;
         }
         prof_cut(&cmd, 2);
         prof_frame = false;

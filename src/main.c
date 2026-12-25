@@ -77,18 +77,19 @@ static const char help_text[] =
     "Any setting, for this run only (not saved): --NAME VALUE or --NAME=VALUE\n"
     "  --scale 1-8 (or 1.5x...)   --msaa 1|2|4|8      --fxaa 0|1\n"
     "  --anisotropy 1|2|4|8|16    --bloom off|low|high\n"
-    "  --aspect 4:3|16:10|16:9|21:9 --hud-edges 0|1     --fit bars|stretch|zoom\n"
-    "  --soft-filter 0|1\n"
+    "  --aspect 4:3|16:10|16:9|21:9 --fit bars|stretch|zoom   --soft-filter 0|1\n"
     "  --fullscreen 0|1           --vsync on|off|fast --frame-rate 60|30\n"
     "  --show-fps 0|1\n"
     "  --frame-interp 0|1         --lsfg-multiplier 1-4  --lsfg-performance 0|1\n"
+    "  --lsfg-dll FILE            (Lossless.dll)\n"
     "  --gpu-vertex 0|1           --gpu-fixed 0|1\n"
     "  --stereo off|sbs|vr|anaglyph --stereo-depth 0-4 --stereo-pop 0-2\n"
     "  --picture-crt 0|1          --picture-brightness -50..50\n"
     "  --picture-contrast 50..150 --picture-gamma 50..200  --picture-saturation 0..200\n"
     "  --output stereo|mono|headphones|5.1|7.1|spatial --audio-hrtf 0|1\n"
     "  --volume 0-100             --night off|low|high       --audio-head 0-4\n"
-    "  --mouse-aim 0|1            --mouse-speed 10-400\n"
+    "  --mouse-aim 0|1            --mouse-speed 10-400  --vibration 0-100\n"
+    "  --local-multiplayer 0|1\n"
     "  --skip-logos 0|1           --skip-launcher 0|1\n"
     "  --unlock-characters 0|1    --unlock-levels 0|1\n"
     "The names are those in loonsrecomp.ini (dashes or underscores).\n"
@@ -477,7 +478,7 @@ static bool run_launcher(loons_config *cfg, loons_game_check *check, bool *have_
                                 LOONS_OVERLAY_H * k };
                 SDL_SetTextureScaleMode(tex, SDL_SCALEMODE_NEAREST);
                 SDL_RenderTexture(ren, tex, NULL, &r);
-                loons_overlay_set_rect(r.x, r.y, r.w, r.h);       /* its clicks and taps */
+                loons_overlay_set_rect(r.x, r.y, r.w, r.h, 0.0f);       /* its clicks and taps */
             }
             SDL_RenderPresent(ren);
         }

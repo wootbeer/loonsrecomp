@@ -22,8 +22,8 @@
   between 4:3 and 16:9.
 - **Stereoscopic 3D** (Settings, Display, 3D / VR; experimental): side by
   side, side by side for VR headsets, or red/cyan glasses, with depth and
-  pop-out settings. The HUD stays at the screen's depth. Anti-aliasing is
-  off while it is on.
+  pop-out settings. The HUD stays at the screen's depth, and the F1 menu
+  shows in each eye. Anti-aliasing is off while it is on.
 
 ### Changed
 

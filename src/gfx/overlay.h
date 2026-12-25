@@ -24,8 +24,10 @@ bool loons_overlay_on_touch_page(void);
 
 /* Where the layer (LOONS_OVERLAY_W x LOONS_OVERLAY_H) is shown, in the window's
  * pixels: the game's renderer and the launcher say so each frame, so that a
- * click or a tap (SDL makes touches clicks) finds the line under it. */
-void loons_overlay_set_rect(float x, float y, float w, float h);
+ * click or a tap (SDL makes touches clicks) finds the line under it. again:
+ * how far to the right it is shown a second time (3D side by side, for the
+ * other eye), 0 once only. */
+void loons_overlay_set_rect(float x, float y, float w, float h, float again);
 
 /* Count a presented frame (for the frame counter). */
 void loons_overlay_frame(void);

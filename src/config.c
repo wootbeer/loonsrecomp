@@ -511,7 +511,7 @@ bool loons_settings_known(const char *name)
 
 bool loons_settings_set(const loons_config *cfg, const char *name, const char *value)
 {
-    char key[40], *text, val[64];
+    char key[40], *text, val[LOONS_PATH_MAX];
     loons_config scratch = *cfg;
 
     if (n_overrides >= MAX_OVERRIDES || !setting_key(name, key, sizeof key))
@@ -525,7 +525,8 @@ bool loons_settings_set(const loons_config *cfg, const char *name, const char *v
             value = "speakers";
     }
     SDL_strlcpy(val, value, sizeof val);
-    if (SDL_strlen(val) > 2 && SDL_tolower((unsigned char)val[SDL_strlen(val) - 1]) == 'x')
+    if (strcmp(key, "lsfg_dll") != 0 && strcmp(key, "gpu_driver") != 0 && SDL_strlen(val) >= 2 &&
+        SDL_tolower((unsigned char)val[SDL_strlen(val) - 1]) == 'x')
         val[SDL_strlen(val) - 1] = 0;   /* "4x" */
 
     text = SDL_malloc(CONFIG_TEXT);
