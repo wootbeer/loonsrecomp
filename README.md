@@ -9,18 +9,22 @@ with graphics, audio and input of its own on [SDL 3](https://libsdl.org).
 Unofficial, and not affiliated with the rights holders. **No game data is
 included.** You need your own copy of the game to play this.
 
-**Early work in progress: not playable yet.** The game is recompiled and
-the port is being brought up; there is no release yet.
+**In testing.** The game runs from its menus through matches, minigames,
+challenges and the ending, but it has mostly been tested automatically, not
+yet played through by hand. There is no release yet: build it from source.
 
-Planned for Windows, Linux and Steam Deck first, then Android.
+For Windows, Linux and Steam Deck; an Android app builds too, not yet tried
+on a device.
 
-## Planned features
+## Features
 
-The same set as our other Xbox ports (Orta Recomp, Mad Dash Recomp):
-
-- Higher resolutions, widescreen, anti-aliasing and anisotropic filtering
+- Higher resolutions, anti-aliasing and anisotropic filtering
+- Widescreen: 16:10 (Steam Deck), 16:9 or 21:9, seeing more to the sides
 - Smooth motion above 60 fps (frame interpolation), and Lossless Scaling
-  frame generation with your own copy of Lossless Scaling (PC and Android)
+  frame generation with your own copy of Lossless Scaling (PC and Android;
+  not tried yet)
+- Stereoscopic 3D (experimental): side by side, VR headsets or red/cyan
+  glasses, with adjustable depth and pop-out
 - Color correction, CRT look and bloom
 - Local multiplayer for up to 4 players, with each controller assigned to
   a player
