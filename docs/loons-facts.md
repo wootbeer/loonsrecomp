@@ -272,6 +272,14 @@ The ending: the King of Hollywood challenge (the tenth poster, 0x002F5A70 =
 picture, which the game itself draws. To see it: the cheat Unlock levels,
 Right nine times on the posters, `LOONS_LEVEL=14 LOONS_WIN=400`.
 
+## The frame
+
+A match's frame, on the screen itself: a clear, the scene (about 200-350
+vertex-program draws), glows and shadows as screen-space draws that write no
+depth, subtitles as ones that do, then a clear of the depth and the HUD, the
+players' heads in it as 3D models. 3D and bloom end the scene at that clear
+(`stereo_find_view`).
+
 ## The clock
 
 - Clock object 0x002F30A8: +0 the step in ms, +4 the total; updated by

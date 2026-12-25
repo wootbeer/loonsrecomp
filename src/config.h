@@ -70,10 +70,16 @@ typedef struct loons_settings {
     int  audio_head;        /* the HRTF fitted to a head 0 smallest .. 4 largest, 2 as it is */
     bool hrtf;              /* 3D sounds through the Xbox's HRTF filters (on 5.1 shared front and
                                back), else a pan, the model head or the corners (dsound_hle.c) */
+    /* Stereoscopic 3D (shaders/stereo.frag): each eye's picture made from
+     * the finished frame and its depth (renderer.c, stereo_pass). */
+    int  stereo;            /* LOONS_STEREO_*: off, side by side, side by side for VR, red/cyan */
+    int  stereo_depth;      /* 0-4: how far apart the eyes are (2 the default) */
+    int  stereo_pop;        /* 0-2: how near the screen's plane sits (what comes out of it) */
 } loons_settings;
 
 /* 21:9 is the game's widescreen mode made wider (2.37:1, 64:27). */
 enum { LOONS_ASPECT_4_3, LOONS_ASPECT_16_10, LOONS_ASPECT_16_9, LOONS_ASPECT_21_9, LOONS_ASPECT_COUNT };
+enum { LOONS_STEREO_OFF, LOONS_STEREO_SBS, LOONS_STEREO_VR, LOONS_STEREO_ANAGLYPH, LOONS_STEREO_COUNT };
 static inline const char *loons_aspect_name(int a)
 {
     return a == LOONS_ASPECT_16_10 ? "16:10" : a == LOONS_ASPECT_16_9 ? "16:9" : a == LOONS_ASPECT_21_9 ? "21:9" : "4:3";

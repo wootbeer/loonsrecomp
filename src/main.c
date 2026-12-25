@@ -83,6 +83,7 @@ static const char help_text[] =
     "  --show-fps 0|1\n"
     "  --frame-interp 0|1         --lsfg-multiplier 1-4  --lsfg-performance 0|1\n"
     "  --gpu-vertex 0|1           --gpu-fixed 0|1\n"
+    "  --stereo off|sbs|vr|anaglyph --stereo-depth 0-4 --stereo-pop 0-2\n"
     "  --picture-crt 0|1          --picture-brightness -50..50\n"
     "  --picture-contrast 50..150 --picture-gamma 50..200  --picture-saturation 0..200\n"
     "  --output stereo|mono|headphones|5.1|7.1|spatial --audio-hrtf 0|1\n"

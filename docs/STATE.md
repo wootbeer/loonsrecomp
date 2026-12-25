@@ -61,7 +61,7 @@ being opened.
   `tools/gen_d3d_calltrace.py --symbols build/xdk_symbols.txt`), and Mad
   Dash's game hooks (`stream_wait.c`, `bink_diff.c`, the text hooks in
   `d3d_hle.c`).
-- Extras done: skip logos (`src/guest/logos.c`), widescreen 16:10, 16:9 and 21:9
+- Extras done: skip logos (`src/guest/logos.c`), widescreen 16:10, 16:9, 21:9
   Hor+ (`src/guest/widescreen.c`: the camera recompute and its projection;
   the HUD squeezed back, whole-screen pictures pillarboxed in
   `d3d_hle.c`); frame interpolation in play only; cheats Unlock levels
@@ -71,7 +71,11 @@ being opened.
   game's own rumble); our own icon (`tools/make_icon.py`: a gold star in
   a film ring); bloom at Concept of Love's values (a cel-shaded picture
   like JSRF's: the ink lines are triangles, not lines, so they scale and
-  interpolate as the rest). HUD Edges (Mad Dash's) is not offered.
+  interpolate as the rest). HUD Edges (Mad Dash's) is not offered;
+  stereoscopic 3D (Orta's: `stereo_pass` in `renderer.c`, `stereo.frag`;
+  `LOONS_STEREO_DEBUG=1` shows what is flat and the depth), not seen in a
+  headset or on a 3D screen yet. Orta's three save files are not needed:
+  the game has four slots of its own.
 - `src/assets.c`: a game folder needs `default.xbe` and `StartUp` (the
   disc's layout, `docs/loons-facts.md`), and refuses a damaged extraction
   (warthog.bik not starting with "BIK").

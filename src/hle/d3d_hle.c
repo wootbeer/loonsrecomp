@@ -317,6 +317,8 @@ void sub_002107D0(void)
     SDL_Log("d3d: CreateDevice returned 0x%08x, device 0x%08x", g_eax, MEM32(D3D_DEVICE_PTR));
 }
 
+static uint32_t stereo_clears;      /* depth clears this frame: the HUD after one has its own terms */
+
 /* D3DDevice_Clear(Count, pRects, Flags, Color, Z, Stencil): `ret 0x18`
  * (Loons 0x00215A10). */
 void sub_00215A10(void)
@@ -332,6 +334,8 @@ void sub_00215A10(void)
             SDL_Log("d3d: Clear with %u rectangles: clearing the whole target for now", count);
     }
     loons_gfx_clear(flags, color, z, stencil);
+    if (flags & 1)
+        stereo_clears++;
     g_eax = 0;
     g_esp += 4 + 24;
 }
@@ -355,6 +359,62 @@ static void peek_guest(void)
         }
         e = *end == ',' ? end + 1 : NULL;
     }
+}
+
+/* Stereoscopic 3D (renderer.c, stereo_pass) reads the frame's depth as
+ * distance: z_ndc = a + b / w. Most 3D is drawn by vertex programs, whose
+ * projection is inside their constants, so the terms are found from two
+ * vertices of a draw, their depth and w (stereo_candidate); fixed-function
+ * draws give their projection. Orta draws its 3D view in a target of its
+ * own: of the targets (and the screen) drawn to, the one with the most 3D
+ * draws is the view's, as the renderer finds it (stereo_find_view), and of
+ * its draws the one whose vertices are farthest apart in 1/w (the nearest
+ * count most) is handed over at Swap. */
+typedef struct { uint32_t key, clears; uint32_t n; bool have; float a, b, spread; char from; } stereo_slot;
+static stereo_slot stereo_slots[8];
+static stereo_slot *stereo_cand;    /* this draw's target's, or NULL */
+
+static void stereo_publish(void)
+{
+    static float logged_a, logged_b;
+    static Uint64 logged_at;
+    const stereo_slot *best = NULL;
+
+    for (int i = 0; i < (int)SDL_arraysize(stereo_slots); i++)
+        if (stereo_slots[i].n && (!best || stereo_slots[i].n > best->n))
+            best = &stereo_slots[i];
+    if (best && best->have) {
+        loons_gfx_stereo_terms(best->a, best->b);
+        if ((SDL_fabsf(best->a - logged_a) > 0.001f * SDL_fabsf(logged_a) ||
+             SDL_fabsf(best->b - logged_b) > 0.01f * SDL_fabsf(logged_b)) &&
+            SDL_GetTicks() >= logged_at + 5000) {
+            SDL_Log("d3d: 3D depth terms %g %g (from %s, target 0x%08x, %u 3D draws)", (double)best->a,
+                    (double)best->b, best->from == 'v' ? "a vertex program" : "the projection", best->key, best->n);
+            logged_a = best->a;
+            logged_b = best->b;
+            logged_at = SDL_GetTicks();
+        }
+    }
+    SDL_zeroa(stereo_slots);
+    stereo_clears = 0;
+}
+
+/* The slot of the target being drawn to (its color data; 0 the screen),
+ * NULL for a shadow map (depth only) or when all are taken. */
+static stereo_slot *stereo_slot_of(uint32_t key, bool depth_only)
+{
+    if (depth_only)
+        return NULL;
+    for (int i = 0; i < (int)SDL_arraysize(stereo_slots); i++)
+        if (stereo_slots[i].n && stereo_slots[i].key == key && stereo_slots[i].clears == stereo_clears)
+            return &stereo_slots[i];
+    for (int i = 0; i < (int)SDL_arraysize(stereo_slots); i++)
+        if (!stereo_slots[i].n) {
+            stereo_slots[i].key = key;
+            stereo_slots[i].clears = stereo_clears;
+            return &stereo_slots[i];
+        }
+    return NULL;
 }
 
 /* The game's clock, read at the vblank its frame was shown at.
@@ -445,6 +505,7 @@ void sub_0021A390(void)
     loons_gfx_set_race(race_now || race_last);    /* frame interpolation: in play only */
     backdrop_frame = false;
     wide_frame();
+    stereo_publish();
     if (swap_interval > 0) {
         while (current_vblank() < last_vblank + (Uint64)swap_interval)
             wait_vblank_for(true);
@@ -2407,6 +2468,31 @@ static void vsh_gpu_job(const loons_vsh_program *p, uint32_t base, uint32_t stri
     }
 }
 
+/* Stereoscopic 3D's depth terms from two vertices of a draw: their z/w
+ * (n0, n1) and w (stereo_publish). Too near each other in 1/w (a small
+ * thing, or a flat one: the HUD's w is 1 throughout) they say nothing. */
+static void stereo_candidate(float n0, float w0, float n1, float w1)
+{
+    float i0, i1, d, a, b;
+
+    if (!(w0 > 1e-6f && w1 > 1e-6f))
+        return;
+    i0 = 1.0f / w0;
+    i1 = 1.0f / w1;
+    d = SDL_fabsf(i0 - i1);
+    if (!stereo_cand || !(d > 0.05f * SDL_max(i0, i1)) || !(d > stereo_cand->spread))
+        return;
+    b = (n1 - n0) / (i1 - i0);
+    a = n0 - b * i0;
+    if (!(b < 0.0f) || !(a > 0.5f && a < 2.0f))      /* not a perspective view's */
+        return;
+    stereo_cand->have = true;
+    stereo_cand->a = a;
+    stereo_cand->b = b;
+    stereo_cand->spread = d;
+    stereo_cand->from = 'v';
+}
+
 /* Vertex programs go to the GPU when the setting asks for it, and the
  * program can (it does not write constants) and has been handed over. */
 static bool use_gpu_vsh(loons_vsh_program *p)
@@ -2757,6 +2843,7 @@ static void wide_add(float lo, float hi, float top, float bot)
  * touches the line's end with its middle off it). */
 static bool over_wide(float lo, float hi, float top, float bot)
 {
+    bool stereo_draw;                       /* 3D on: this draw may give its depth terms */
     const wide_set *b[2] = { &wide_now, &wide_last };
     float mx = (lo + hi) * 0.5f;
     for (int k = 0; k < 2; k++)
@@ -3133,6 +3220,7 @@ static void submit_draw(uint32_t type, uint32_t base, uint32_t stride, uint32_t 
     static uint32_t *ibuf, vcap, icap;
     loons_draw d;
     bool pre;
+    bool stereo_draw;                       /* 3D on: this draw may give its depth terms */
     uint32_t ni;
     const loons_vsh_program *gpu_p = NULL;    /* the program, when it runs on the GPU */
     static loons_gpu_fvf gpu_f;
@@ -3301,10 +3389,34 @@ static void submit_draw(uint32_t type, uint32_t base, uint32_t stride, uint32_t 
         return;
     }
     ni = build_indices(type, order, n, ibuf, &d.ps.topology);
+    /* 3D on, a draw that is not on screen coordinates: its depth terms
+     * (stereo_candidate), counted for its target */
+    stereo_cand = NULL;
+    stereo_draw = loons_settings_get()->stereo != LOONS_STEREO_OFF && !pre && count >= 2;
+    if (stereo_draw) {
+        stereo_cand = stereo_slot_of(cur_rt.data, !cur_rt.data && cur_rt.format_word);
+        if (stereo_cand)
+            stereo_cand->n++;
+    }
+    if (stereo_cand && !gpu_p && (st.vshader & 1))     /* the CPU's vertices: clip space */
+        stereo_candidate(vbuf[0].pos[2] / vbuf[0].pos[3], vbuf[0].pos[3],
+                         vbuf[count - 1].pos[2] / vbuf[count - 1].pos[3], vbuf[count - 1].pos[3]);
+    else if (stereo_cand && !(st.vshader & 1)) {     /* fixed-function: D3D's projection, row major */
+        const float *m = st.mat[TS_PROJECTION];
+        if (m[11] != 0.0f && m[15] == 0.0f && !stereo_cand->have) {
+            stereo_cand->have = true;
+            stereo_cand->a = m[10] / m[11];
+            stereo_cand->b = m[14] / m[11];
+            stereo_cand->from = 'p';
+        }
+    }
     if (gpu_p) {
         loons_gpu_vsh g;
         want_text_anchor = loons_widescreen_active() && camera_placed(&d, count);
         vsh_gpu_job(gpu_p, base, stride, first, count, &g);
+        if (stereo_cand && g.anchored && g.vp_offset[3] != 0.0f)   /* the program's screen z: back to z/w */
+            stereo_candidate((g.anchor[0][2] - g.vp_offset[2]) / g.vp_offset[3], g.anchor[0][3],
+                             (g.anchor[1][2] - g.vp_offset[2]) / g.vp_offset[3], g.anchor[1][3]);
         if (g.spanned) {
             squeeze = hud_squeeze_of(g.span[0], g.span[1], g.span[2], g.span[3]);
             box_note(&d, count, g.span[0], g.span[1], g.span[2], g.span[3]);

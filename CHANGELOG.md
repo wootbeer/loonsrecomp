@@ -20,6 +20,10 @@
   Not tried on a Windows PC yet.
 - **16:10** (Settings, Display, Aspect ratio): fills a Steam Deck's screen,
   between 4:3 and 16:9.
+- **Stereoscopic 3D** (Settings, Display, 3D / VR; experimental): side by
+  side, side by side for VR headsets, or red/cyan glasses, with depth and
+  pop-out settings. The HUD stays at the screen's depth. Anti-aliasing is
+  off while it is on.
 
 ### Changed
 
@@ -31,6 +35,7 @@
 
 ### Fixed
 
+- **Bloom** no longer washes out the players' portraits in the HUD.
 - **Text in the menus and the game**. All of it was missing: the game
   writes its text's vertices straight into the GPU's command stream, and
   those were never drawn.

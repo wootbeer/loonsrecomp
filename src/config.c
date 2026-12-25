@@ -27,7 +27,8 @@ static loons_settings settings = { .render_scale2 = 2, .msaa = 1, .aspect = LOON
                                   .master_volume = 100, .gpu_vertex = true, .gpu_fixed = true,
                                   .lsfg_multiplier = 1, .anisotropy = 1, .mouse_aim = true, .mouse_speed = 100,
                                   .skip_logos = true, .local_multiplayer = true, .touch_size = 100, .touch_opacity = 30, .vibration = 100, .hrtf = true, .audio_head = 2, .depth_reversed = LOONS_DEPTH_REVERSED_DEFAULT, .pic_contrast = 100,
-                                  .pic_gamma = 100, .pic_saturation = 100 };
+                                  .pic_gamma = 100, .pic_saturation = 100,
+                                  .stereo_depth = 2, .stereo_pop = 1 };
 
 loons_settings *loons_settings_get(void)
 {
@@ -213,6 +214,15 @@ static bool load_setting(loons_config *cfg, const char *line, const char *value)
             settings.gpu_fixed = SDL_atoi(value) != 0;
         else if (strcmp(line, "frame_interp") == 0)
             settings.frame_interp = SDL_atoi(value) != 0;
+        else if (strcmp(line, "stereo") == 0)
+            settings.stereo = strcmp(value, "sbs") == 0        ? LOONS_STEREO_SBS
+                            : strcmp(value, "vr") == 0         ? LOONS_STEREO_VR
+                            : strcmp(value, "anaglyph") == 0   ? LOONS_STEREO_ANAGLYPH
+                                                               : LOONS_STEREO_OFF;
+        else if (strcmp(line, "stereo_depth") == 0)
+            settings.stereo_depth = clamp_int(SDL_atoi(value), 0, 4);
+        else if (strcmp(line, "stereo_pop") == 0)
+            settings.stereo_pop = clamp_int(SDL_atoi(value), 0, 2);
         else if (strcmp(line, "bloom") == 0)
             settings.bloom = strcmp(value, "high") == 0 ? 2 : strcmp(value, "low") == 0 ? 1 : 0;
         else if (strcmp(line, "anisotropy") == 0) {
@@ -347,7 +357,10 @@ static int config_text(const loons_config *cfg, char *text, size_t cap)
                  "audio_3d=%s\n"
                  "audio_hrtf=%d\n"
                  "audio_night=%s\n"
-                 "audio_head=%d\n",
+                 "audio_head=%d\n"
+                 "stereo=%s\n"
+                 "stereo_depth=%d\n"
+                 "stereo_pop=%d\n",
                  cfg->game_dir, settings.render_scale2 / 2.0, settings.msaa,
                  loons_aspect_name(settings.aspect),
                  settings.fit == LOONS_FIT_STRETCH ? "stretch" : settings.fit == LOONS_FIT_ZOOM ? "zoom" : "bars",
@@ -373,7 +386,10 @@ static int config_text(const loons_config *cfg, char *text, size_t cap)
                  : settings.audio_out == LOONS_AUDIO_SURROUND71 ? "surround71"
                  : settings.audio_out == LOONS_AUDIO_SPATIAL ? "spatial" : "speakers",
                  settings.hrtf, settings.audio_night == 2 ? "high" : settings.audio_night == 1 ? "low" : "off",
-                 settings.audio_head);
+                 settings.audio_head,
+                 settings.stereo == LOONS_STEREO_SBS ? "sbs" : settings.stereo == LOONS_STEREO_VR ? "vr"
+                 : settings.stereo == LOONS_STEREO_ANAGLYPH ? "anaglyph" : "off",
+                 settings.stereo_depth, settings.stereo_pop);
     if (n < 0 || (size_t)n >= cap)
         return -1;
     return n + (int)loons_input_save(text + n, cap - (size_t)n);
@@ -542,11 +558,12 @@ void loons_settings_log(void)
     char line[512];
     const loons_settings *s = loons_settings_get();
     snprintf(line, sizeof line, "%gx, msaa %d, fxaa %d, anisotropy %d, bloom %d, frame interp %d, vertex programs on %s, "
-             "fixed function on %s, aspect %s%s, frame rate %d", s->render_scale2 / 2.0, s->msaa, s->fxaa,
+             "fixed function on %s, aspect %s%s, frame rate %d, 3D %s %d %d", s->render_scale2 / 2.0, s->msaa, s->fxaa,
              s->anisotropy, s->bloom, s->frame_interp, s->gpu_vertex ? "GPU" : "CPU", s->gpu_fixed ? "GPU" : "CPU",
              loons_aspect_name(s->aspect),
              s->aspect != LOONS_ASPECT_4_3 ? (s->hud_edges ? " (HUD edges)" : " (HUD centered)") : "",
-             s->fps30 ? 30 : 60);
+             s->fps30 ? 30 : 60, s->stereo == LOONS_STEREO_SBS ? "side by side" : s->stereo == LOONS_STEREO_VR ? "VR"
+             : s->stereo == LOONS_STEREO_ANAGLYPH ? "red/cyan" : "off", s->stereo_depth, s->stereo_pop);
     if (strcmp(line, last)) {
         SDL_Log("settings%s: %s", last[0] ? " changed" : "", line);
         SDL_strlcpy(last, line, sizeof last);
