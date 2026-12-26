@@ -42,7 +42,7 @@ on a device.
 You need Loons: The Fight for Fame (USA), either:
 
 - a disc image (`.iso`, `.xiso`, or a compressed `.chd` made with
-  `chdman createdvd`), or
+  `chdman createdvd` or `createcd`), or
 - a folder with the extracted game (`default.xbe` and the rest of the disc).
 
 default.xbe SHA-256:
