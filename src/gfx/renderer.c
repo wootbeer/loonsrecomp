@@ -106,7 +106,8 @@ static bool frame_stale;
  * LOONS_MSAA_RESOLVE_ONLY=1 (Android: debug.loonsrecomp.msaa_resolve_only). */
 static bool msaa_resolve_only;
 static void prof_start(void);         /* the GPU profile, if asked for */
-static volatile bool paused;        /* the overlay menu holds the game */
+static bool SDLCALL background_watch(void *unused, SDL_Event *ev);
+static volatile bool paused;        /* the overlay menu, or the app in the background, holds the game */
 /* The overlay's holds, for the vblank clock (d3d_hle.c) to stop with the
  * game: when the current one began (ms, | 1 so never 0; 0: none), and the
  * ones before, in all. */
@@ -3040,6 +3041,7 @@ static bool init_here(int width, int height)
     vkcache_load();             /* before any pipeline is made */
 
     window_thread = SDL_GetCurrentThreadID();
+    SDL_AddEventWatch(background_watch, NULL);
     {   /* Where the window was last time (loons_gfx_pump_events), if it fits
          * on a display still: else twice the game's size, centred. */
         const loons_settings *st = loons_settings_get();
@@ -8763,9 +8765,9 @@ static void draw_frame(frame_data *f, frame_data *prev, float t)
     tls_drawing = false;
 }
 
-/* The options menu is open: the game waits at its next Swap and the sound
- * holds, while the last frame is shown with the menu over it. */
-static void hold_for_overlay(void)
+/* The game waits at its next Swap or vblank, its vblank clock stops and the
+ * sound holds, until release_game. */
+static void hold_game(void)
 {
     SDL_LockMutex(q_lock);
     paused = true;
@@ -8775,6 +8777,49 @@ static void hold_for_overlay(void)
     SDL_SetAtomicInt(&pause_on, 1);
     SDL_UnlockSpinlock(&pause_lock);
     loons_mixer_set_paused(true);
+}
+
+static void release_game(void)
+{
+    loons_mixer_set_paused(false);
+    SDL_LockSpinlock(&pause_lock);
+    paused_total_ns += SDL_GetTicksNS() - pause_start_ns;
+    SDL_SetAtomicInt(&pause_on, 0);
+    SDL_UnlockSpinlock(&pause_lock);
+    SDL_LockMutex(q_lock);
+    paused = false;
+    SDL_BroadcastCondition(q_cond);
+    SDL_UnlockMutex(q_lock);
+}
+
+/* The app in the background (Android): SDL stops the main thread inside its
+ * event pump until the app is back, but the game's own thread ran on without
+ * a picture. Held as the options menu holds it; SDL tells watchers on the
+ * main thread, just before it stops and just after it goes on (it never
+ * queues these two). If the menu is open the game is held already and stays
+ * so. Desktops never send them. */
+static bool SDLCALL background_watch(void *unused, SDL_Event *ev)
+{
+    static bool held;
+
+    (void)unused;
+    if (ev->type == SDL_EVENT_DID_ENTER_BACKGROUND && !held && !paused) {
+        held = true;
+        hold_game();
+        SDL_Log("gfx: in the background: the game is held");
+    } else if (ev->type == SDL_EVENT_DID_ENTER_FOREGROUND && held) {
+        held = false;
+        SDL_Log("gfx: back after %.1f s: the game goes on", (double)(SDL_GetTicksNS() - pause_start_ns) / 1e9);
+        release_game();
+    }
+    return true;
+}
+
+/* The options menu is open: the game is held, while the last frame is shown
+ * with the menu over it. */
+static void hold_for_overlay(void)
+{
+    hold_game();
     while (loons_overlay_open()) {
         SDL_GPUCommandBuffer *cmd;
 
@@ -8791,15 +8836,7 @@ static void hold_for_overlay(void)
         if (!have_swapchain)
             SDL_Delay(16);
     }
-    loons_mixer_set_paused(false);
-    SDL_LockSpinlock(&pause_lock);
-    paused_total_ns += SDL_GetTicksNS() - pause_start_ns;
-    SDL_SetAtomicInt(&pause_on, 0);
-    SDL_UnlockSpinlock(&pause_lock);
-    SDL_LockMutex(q_lock);
-    paused = false;
-    SDL_BroadcastCondition(q_cond);
-    SDL_UnlockMutex(q_lock);
+    release_game();
 }
 
 uint64_t loons_gfx_paused_ns(void)
