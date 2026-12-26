@@ -49,6 +49,7 @@
   the game started; spatial sound comes back with its device.
 - **Android**: the game pauses while the app is in the background and goes on
   where it was when you come back. It used to run on out of sight.
+- **Android**: coming back to the app during a match could crash it.
 - **Windows**: the log works in a folder with accents or other scripts in its
   name.
 - Game files next to the program are found on a first start, also with the
